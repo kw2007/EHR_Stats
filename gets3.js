@@ -13,6 +13,17 @@ const SECRET_KEY = process.env.KEY;
 
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
+// 北京时间：X月X日 X时X分X秒（UTC+8 偏移取 UTC 字段，不依赖运行环境时区）
+function beijingTime(d = new Date()) {
+  const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
+  const M = bj.getUTCMonth() + 1;
+  const D = bj.getUTCDate();
+  const h = String(bj.getUTCHours()).padStart(2, "0");
+  const m = String(bj.getUTCMinutes()).padStart(2, "0");
+  const sec = String(bj.getUTCSeconds()).padStart(2, "0");
+  return M + "月" + D + "日 " + h + "时" + m + "分" + sec + "秒";
+}
+
 // 清洗函数：过滤掉大于255的特殊Unicode字符，解决 8209 ByteString报错
 const safe = (s) => {
   if (typeof s !== "string") return s;
@@ -92,7 +103,7 @@ async function run() {
 
   const contentText = await res.text();
   const output = {
-    updatedAt: new Date().toISOString(),
+    updatedAt: beijingTime(),
     content: contentText
   };
 
