@@ -23,8 +23,8 @@ jobs:
 
       - name: Run gets3.js
         env:
-          S3_ACCESS_KEY: ${{ secrets.NAME }}
-          S3_SECRET_KEY: ${{ secrets.KEY }}
+          NAME: ${{ secrets.NAME }}
+          KEY: ${{ secrets.KEY }}
         run: |
           pwd
           ls -la
