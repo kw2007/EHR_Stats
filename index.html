@@ -3,28 +3,86 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>S3 查询展示</title>
+<title>EHR系统 - 本月已休</title>
 <style>
-pre{white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;}
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #F5F6F8;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #212121;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
+  .title { font-size: 26px; font-weight: bold; margin-bottom: 4px; }
+  .meta { font-size: 14px; color: #757575; margin-bottom: 12px; }
+  .card {
+    background: #fff;
+    border: 1px solid #E0E0E0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .name { font-size: 16px; color: #222; }
+  .rest { font-size: 13px; color: #2E7D32; text-align: right; max-width: 60%; }
+  .err { color: #C62828; }
 </style>
 </head>
 <body>
-<h1>S3 cookie.txt 内容</h1>
-<p>数据更新时间：<span id="ts">加载中…</span></p>
-<pre id="box"></pre>
+<div class="wrap">
+  <div class="title">本月已休</div>
+  <div class="meta" id="ts">数据更新时间：加载中…</div>
+  <div id="list"></div>
+</div>
 
 <script>
-async function load(){
-  try{
-    const resp=await fetch(`data.json?t=${Date.now()}`);
-    if(!resp.ok) throw new Error("http "+resp.status);
-    const d=await resp.json();
-    document.getElementById("ts").innerText=d.updatedAt;
-    document.getElementById("box").innerText=d.content;
-  }catch(e){
-    document.getElementById("box").innerText="读取失败："+e.message;
+function render(d) {
+  document.getElementById("ts").innerText = "数据更新时间：" + (d.updatedAt || "—");
+
+  let obj = d.content;
+  if (typeof obj === "string") {
+    try { obj = JSON.parse(obj); } catch (e) { obj = {}; }
+  }
+  if (!obj || typeof obj !== "object") obj = {};
+
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  const entries = Object.keys(obj);
+  if (entries.length === 0) {
+    const c = document.createElement("div");
+    c.className = "card err";
+    c.innerText = "暂无数据";
+    list.appendChild(c);
+    return;
+  }
+  entries.forEach(function (name) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const n = document.createElement("span");
+    n.className = "name";
+    n.innerText = name;
+    const r = document.createElement("span");
+    r.className = "rest";
+    r.innerText = "本月已休 " + obj[name] + " 天";
+    card.appendChild(n);
+    card.appendChild(r);
+    list.appendChild(card);
+  });
+}
+
+async function load() {
+  try {
+    const resp = await fetch("data.json?t=" + Date.now());
+    if (!resp.ok) throw new Error("http " + resp.status);
+    render(await resp.json());
+  } catch (e) {
+    document.getElementById("ts").innerText = "读取失败：" + e.message;
+    document.getElementById("ts").className = "meta err";
   }
 }
+
 load();
 </script>
 </body>
