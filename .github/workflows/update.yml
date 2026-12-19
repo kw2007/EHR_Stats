@@ -1,17 +1,13 @@
 name: Update S3 Data
+
 on:
-  schedule:
-    - cron: "*/10 * * * *"
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 permissions:
   contents: write
-
-concurrency:
-  group: update-s3
-  cancel-in-progress: false
 
 jobs:
   update:
