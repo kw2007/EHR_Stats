@@ -2,57 +2,48 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>S3 Cookie 获取</title>
 <style>
-  body{margin:0;background:#f5f5f5;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;}
-  #bar{padding:10px 14px;font-size:13px;line-height:1.6;background:#fff3cd;color:#856404;border-bottom:1px solid #ffeaa0;}
-  #bar.ok{background:#d4edda;color:#155724;border-color:#a8d5b5;}
-  #bar.err{background:#f8d7da;color:#721c24;border-color:#f5c6cb;}
-  .top{padding:12px 14px;background:#fff;border-bottom:1px solid #e0e0e0;display:flex;justify-content:space-between;align-items:center;}
-  .top span{font-size:15px;font-weight:bold;color:#333;}
-  .top button{padding:8px 16px;font-size:14px;background:#3f51b5;color:#fff;border:0;border-radius:4px;}
-  pre{margin:14px;padding:12px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-all;color:#222;}
+*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+body{padding:20px;background:#f4f4f4}
+.box{max-width:800px;margin:0 auto;background:#fff;padding:20px;border-radius:8px}
+.warn{background:#ffdddd;color:#b00;padding:12px;border-radius:6px;margin-bottom:16px}
+.btn{padding:8px 16px;background:#366ed8;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:16px}
+pre{margin-top:16px;padding:12px;background:#111;color:#0f0;white-space:pre-wrap;word-break:break-all;min-height:200px}
 </style>
 </head>
 <body>
-<div id="bar">准备请求 S3…</div>
-<div class="top">
-  <span>cookie.txt 实时内容</span>
-  <button id="go">重新获取</button>
+<div class="box">
+  <h2>S3 Cookie 获取</h2>
+  <div id="msg" class="warn" style="display:none"></div>
+  <div style="text-align:right;margin:10px 0;">
+    <button class="btn" id="reloadBtn">重新获取</button>
+  </div>
+  <div>cookie.txt 实时内容</div>
+  <pre id="content"></pre>
 </div>
-<pre id="out">加载中…</pre>
 
 <script>
-function setBar(t, cls){
-  var b = document.getElementById("bar");
-  b.textContent = t;
-  b.className = cls || "";
-}
+const msgEl = document.getElementById('msg');
+const contentEl = document.getElementById('content');
+const reloadBtn = document.getElementById('reloadBtn');
 
-async function load(){
-  var out = document.getElementById("out");
-  setBar("正在签名并下载…", "");
-  out.textContent = "加载中…";
-
-  try{
-    var resp = await fetch("/s3?t=" + Date.now(), { cache: "no-store" });
-    var text = await resp.text();
-    out.textContent = text;
-
-    if(resp.ok){
-      setBar("获取成功 · HTTP " + resp.status, "ok");
-    }else{
-      setBar("获取失败 · HTTP " + resp.status, "err");
-    }
-  }catch(e){
-    setBar("请求出错：" + (e && e.message ? e.message : e), "err");
-    out.textContent = String(e);
+async function fetchCookie() {
+  msgEl.style.display = 'none';
+  contentEl.textContent = '加载中...';
+  try {
+    const res = await fetch('./cookie.txt');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    contentEl.textContent = text;
+  } catch (err) {
+    msgEl.style.display = 'block';
+    msgEl.innerText = `获取失败：${err.message}`;
+    contentEl.textContent = '';
   }
 }
-
-document.getElementById("go").addEventListener("click", load);
-load();
+reloadBtn.onclick = fetchCookie;
+fetchCookie();
 </script>
 </body>
 </html>
