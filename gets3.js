@@ -1,7 +1,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 
-// 从环境变量读取，绝对不要硬编码密钥到源码！
+// 配置项（密钥从环境变量读取，不要写在这里）
 const HOST = "s3.cstcloud.cn";
 const CANONICAL_URI = "/kaiwen/cookie.txt";
 const REGION = "us-east-1";
@@ -13,6 +13,12 @@ const SECRET_KEY = process.env.S3_SECRET_KEY;
 
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
+// 清洗函数：过滤掉大于255的特殊Unicode字符，解决 8209 ByteString报错
+const safe = (s) => {
+  if (typeof s !== "string") return s;
+  return s.replace(/[^\x00-\xff]/g, "");
+};
+
 function sha256Hex(str) {
   return crypto.createHash('sha256').update(str, 'utf8').digest('hex');
 }
@@ -22,58 +28,60 @@ function hmacBuf(key, str) {
 }
 
 async function signS3() {
+  if (!ACCESS_KEY || !SECRET_KEY) {
+    throw new Error("缺少环境变量 S3_ACCESS_KEY / S3_SECRET_KEY");
+  }
   const now = new Date();
-  const amzDate = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const dateStamp = amzDate.slice(0, 8);
+  const amzDate = safe(now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""));
+  const dateStamp = safe(amzDate.slice(0, 8));
 
   const canonicalRequest = [
     "GET",
-    CANONICAL_URI,
+    safe(CANONICAL_URI),
     "",
-    `host:${HOST}`,
-    `x-amz-content-sha256:${emptyHash}`,
-    `x-amz-date:${amzDate}`,
+    `host:${safe(HOST)}`,
+    `x-amz-content-sha256:${safe(emptyHash)}`,
+    `x-amz-date:${safe(amzDate)}`,
     "",
     "host;x-amz-content-sha256;x-amz-date",
-    emptyHash
+    safe(emptyHash)
   ].join("\n");
 
   const credentialScope = `${dateStamp}/${REGION}/${SERVICE}/aws4_request`;
   const stringToSign = [
-    "AWS4‑HMAC‑SHA256",
-    amzDate,
-    credentialScope,
+    "AWS4-HMAC-SHA256",
+    safe(amzDate),
+    safe(credentialScope),
     sha256Hex(canonicalRequest)
   ].join("\n");
 
-  const kDate = hmacBuf("AWS4" + SECRET_KEY, dateStamp);
+  const kDate = hmacBuf("AWS4" + safe(SECRET_KEY), dateStamp);
   const kRegion = hmacBuf(kDate, REGION);
   const kService = hmacBuf(kRegion, SERVICE);
   const kSigning = hmacBuf(kService, "aws4_request");
   const signature = hmacBuf(kSigning, stringToSign).toString("hex");
 
   const authorization =
-    `AWS4‑HMAC‑SHA256 Credential=${ACCESS_KEY}/${credentialScope}, ` +
-    `SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=${signature}`;
+    `AWS4-HMAC-SHA256 Credential=${safe(ACCESS_KEY)}/${safe(credentialScope)}, ` +
+    `SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=${safe(signature)}`;
 
   return { amzDate, emptyHash, authorization };
 }
 
 async function run() {
-  if (!ACCESS_KEY || !SECRET_KEY) {
-    throw new Error("缺少环境变量 S3_ACCESS_KEY / S3_SECRET_KEY");
-  }
-
   const { amzDate, emptyHash, authorization } = await signS3();
+  const url = `https://${safe(HOST)}${safe(CANONICAL_URI)}`;
 
-  const url = `https://${HOST}${CANONICAL_URI}`;
+  console.log("DEBUG url:", JSON.stringify(url));
+  console.log("DEBUG authorization:", JSON.stringify(authorization));
+
   const res = await fetch(url, {
     method: "GET",
     headers: {
-      "Authorization": authorization,
-      "x-amz-content-sha256": emptyHash,
-      "x-amz-date": amzDate,
-      "User-Agent": USER_AGENT
+      "Authorization": safe(authorization),
+      "x-amz-content-sha256": safe(emptyHash),
+      "x-amz-date": safe(amzDate),
+      "User-Agent": safe(USER_AGENT)
     }
   });
 
@@ -83,17 +91,16 @@ async function run() {
   }
 
   const contentText = await res.text();
-
   const output = {
     updatedAt: new Date().toISOString(),
     content: contentText
   };
 
-  fs.writeFileSync("data.json", JSON.stringify(output, null, 2), "utf‑8");
-  console.log("成功写入 data.json");
+  fs.writeFileSync("data.json", JSON.stringify(output, null, 2), "utf-8");
+  console.log("✅成功生成 data.json");
 }
 
 run().catch((err) => {
-  console.error(err);
+  console.error("❌脚本异常：", err);
   process.exit(1);
 });
