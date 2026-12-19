@@ -24,6 +24,13 @@ function beijingTime(d = new Date()) {
   return M + "月" + D + "日 " + h + "时" + m + "分" + sec + "秒";
 }
 
+// 名字脱敏：只留姓，其余每个字符换成 x（刘文凯->刘xx，柯容->柯x）
+function maskName(name) {
+  const chars = Array.from(name);
+  if (chars.length <= 1) return name;
+  return chars[0] + "x".repeat(chars.length - 1);
+}
+
 // 清洗函数：过滤掉大于255的特殊Unicode字符，解决 8209 ByteString报错
 const safe = (s) => {
   if (typeof s !== "string") return s;
@@ -102,9 +109,23 @@ async function run() {
   }
 
   const contentText = await res.text();
+
+  // 拿到 S3 的考勤 JSON 后先对姓名脱敏，再写入 data.json（源头脱敏）
+  let maskedContent = contentText;
+  try {
+    const obj = JSON.parse(contentText);
+    const masked = {};
+    Object.keys(obj).forEach(function (name) {
+      masked[maskName(name)] = obj[name];
+    });
+    maskedContent = JSON.stringify(masked);
+  } catch (e) {
+    console.warn("content 非标准 JSON，跳过脱敏：", e.message);
+  }
+
   const output = {
     updatedAt: beijingTime(),
-    content: contentText
+    content: maskedContent
   };
 
   fs.writeFileSync("data.json", JSON.stringify(output, null, 2), "utf-8");
