@@ -8,8 +8,8 @@ const REGION = "us-east-1";
 const SERVICE = "s3";
 const USER_AGENT = "rclone/v1.68.0";
 
-const ACCESS_KEY = process.env.S3_ACCESS_KEY;
-const SECRET_KEY = process.env.S3_SECRET_KEY;
+const ACCESS_KEY = process.env.NAME;
+const SECRET_KEY = process.env.KEY;
 
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
