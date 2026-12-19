@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 // 配置项（密钥从环境变量读取，不要写在这里）
 const HOST = "s3.cstcloud.cn";
-const CANONICAL_URI = "/kaiwen/cookie.txt";
+const CANONICAL_URI = "/kaiwen/考勤统计.json";
 const REGION = "us-east-1";
 const SERVICE = "s3";
 const USER_AGENT = "rclone/v1.68.0";
@@ -29,7 +29,7 @@ function hmacBuf(key, str) {
 
 async function signS3() {
   if (!ACCESS_KEY || !SECRET_KEY) {
-    throw new Error("缺少环境变量 S3_ACCESS_KEY / S3_SECRET_KEY");
+    throw new Error("缺少环境变量 ACCESS_KEY / SECRET_KEY");
   }
   const now = new Date();
   const amzDate = safe(now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""));
