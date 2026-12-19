@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 // 配置项（密钥从环境变量读取，不要写在这里）
 const HOST = "s3.cstcloud.cn";
-const CANONICAL_URI = "/kaiwen/考勤统计.json";
+const CANONICAL_URI = "/kaiwen/ehr_rest.json";
 const REGION = "us-east-1";
 const SERVICE = "s3";
 const USER_AGENT = "rclone/v1.68.0";
