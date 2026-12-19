@@ -2,48 +2,30 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>S3 Cookie 获取</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>S3 查询展示</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
-body{padding:20px;background:#f4f4f4}
-.box{max-width:800px;margin:0 auto;background:#fff;padding:20px;border-radius:8px}
-.warn{background:#ffdddd;color:#b00;padding:12px;border-radius:6px;margin-bottom:16px}
-.btn{padding:8px 16px;background:#366ed8;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:16px}
-pre{margin-top:16px;padding:12px;background:#111;color:#0f0;white-space:pre-wrap;word-break:break-all;min-height:200px}
+pre{white-space:pre-wrap;word-break:break-all;background:#f5f5f5;padding:10px;}
 </style>
 </head>
 <body>
-<div class="box">
-  <h2>S3 Cookie 获取</h2>
-  <div id="msg" class="warn" style="display:none"></div>
-  <div style="text-align:right;margin:10px 0;">
-    <button class="btn" id="reloadBtn">重新获取</button>
-  </div>
-  <div>cookie.txt 实时内容</div>
-  <pre id="content"></pre>
-</div>
+<h1>S3 cookie.txt 内容</h1>
+<p>数据更新时间：<span id="ts">加载中…</span></p>
+<pre id="box"></pre>
 
 <script>
-const msgEl = document.getElementById('msg');
-const contentEl = document.getElementById('content');
-const reloadBtn = document.getElementById('reloadBtn');
-
-async function fetchCookie() {
-  msgEl.style.display = 'none';
-  contentEl.textContent = '加载中...';
-  try {
-    const res = await fetch('./cookie.txt');
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
-    contentEl.textContent = text;
-  } catch (err) {
-    msgEl.style.display = 'block';
-    msgEl.innerText = `获取失败：${err.message}`;
-    contentEl.textContent = '';
+async function load(){
+  try{
+    const resp=await fetch(`data.json?t=${Date.now()}`);
+    if(!resp.ok) throw new Error("http "+resp.status);
+    const d=await resp.json();
+    document.getElementById("ts").innerText=d.updatedAt;
+    document.getElementById("box").innerText=d.content;
+  }catch(e){
+    document.getElementById("box").innerText="读取失败："+e.message;
   }
 }
-reloadBtn.onclick = fetchCookie;
-fetchCookie();
+load();
 </script>
 </body>
 </html>
