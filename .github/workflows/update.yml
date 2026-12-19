@@ -29,10 +29,10 @@ jobs:
           pwd
           ls -la
           node gets3.js
-          echo "====执行完毕，查看是否生成data.json===="
+          echo "====检查是否产出data.json===="
           ls -la
 
-      - name: Commit & push data.json if changed
+      - name: Commit & push data.json
         run: |
           git config user.name "github‑actions[bot]"
           git config user.email "github‑actions[bot]@users.noreply.github.com"
