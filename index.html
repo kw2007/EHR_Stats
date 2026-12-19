@@ -38,6 +38,14 @@
 </div>
 
 <script>
+// 名字脱敏：只留姓，其余每个字符换成 x（刘文凯->刘xx，柯容->柯x）
+function maskName(name) {
+  if (!name) return name;
+  const chars = Array.from(name);          // 正确处理 Unicode
+  if (chars.length <= 1) return name;
+  return chars[0] + "x".repeat(chars.length - 1);
+}
+
 function render(d) {
   document.getElementById("ts").innerText = "数据更新时间：" + (d.updatedAt || "—");
 
@@ -62,7 +70,7 @@ function render(d) {
     card.className = "card";
     const n = document.createElement("span");
     n.className = "name";
-    n.innerText = name;
+    n.innerText = maskName(name);
     const r = document.createElement("span");
     r.className = "rest";
     r.innerText = "石基店考勤休息统计 " + obj[name] + " 天";
