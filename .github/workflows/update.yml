@@ -21,14 +21,14 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run fetch‑s3.js
+      - name: Run gets3.js
         env:
           S3_ACCESS_KEY: ${{ secrets.S3_ACCESS_KEY }}
           S3_SECRET_KEY: ${{ secrets.S3_SECRET_KEY }}
         run: |
           pwd
           ls -la
-          node fetch-s3.js
+          node gets3.js
           echo "====执行完毕，查看是否生成data.json===="
           ls -la
 
