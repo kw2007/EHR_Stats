@@ -3,7 +3,6 @@ const crypto = require('crypto');
 
 // 配置项（密钥从环境变量读取，不要写在这里）
 const HOST = "s3.cstcloud.cn";
-const CANONICAL_URI = "/kaiwen/ehr_rest.json";
 const REGION = "us-east-1";
 const SERVICE = "s3";
 const USER_AGENT = "rclone/v1.68.0";
@@ -26,7 +25,7 @@ function beijingTime(d = new Date()) {
 
 // 名字脱敏：只留姓，其余每个字符换成 x（刘文凯->刘xx，柯容->柯x）
 function maskName(name) {
-  const chars = Array.from(name);
+  const chars = Array.from(name || "");
   if (chars.length <= 1) return name;
   return chars[0] + "x".repeat(chars.length - 1);
 }
@@ -45,9 +44,9 @@ function hmacBuf(key, str) {
   return crypto.createHmac('sha256', key).update(str, 'utf8').digest();
 }
 
-async function signS3() {
+function signS3(canonicalUri) {
   if (!ACCESS_KEY || !SECRET_KEY) {
-    throw new Error("缺少环境变量 ACCESS_KEY / SECRET_KEY");
+    throw new Error("缺少环境变量 NAME / KEY");
   }
   const now = new Date();
   const amzDate = safe(now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""));
@@ -55,7 +54,7 @@ async function signS3() {
 
   const canonicalRequest = [
     "GET",
-    safe(CANONICAL_URI),
+    safe(canonicalUri),
     "",
     `host:${safe(HOST)}`,
     `x-amz-content-sha256:${safe(emptyHash)}`,
@@ -83,16 +82,12 @@ async function signS3() {
     `AWS4-HMAC-SHA256 Credential=${safe(ACCESS_KEY)}/${safe(credentialScope)}, ` +
     `SignedHeaders=host;x-amz-content-sha256;x-amz-date, Signature=${safe(signature)}`;
 
-  return { amzDate, emptyHash, authorization };
+  return { amzDate, authorization };
 }
 
-async function run() {
-  const { amzDate, emptyHash, authorization } = await signS3();
-  const url = `https://${safe(HOST)}${safe(CANONICAL_URI)}`;
-
-  console.log("DEBUG url:", JSON.stringify(url));
-  console.log("DEBUG authorization:", JSON.stringify(authorization));
-
+async function getS3(canonicalUri) {
+  const { amzDate, authorization } = signS3(canonicalUri);
+  const url = `https://${safe(HOST)}${safe(canonicalUri)}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -102,34 +97,65 @@ async function run() {
       "User-Agent": safe(USER_AGENT)
     }
   });
-
   if (!res.ok) {
     const errText = await res.text();
     throw new Error(`HTTP ${res.status} ${errText}`);
   }
+  return await res.text();
+}
 
-  const contentText = await res.text();
+async function run() {
+  const now = beijingTime();
 
-  // 拿到 S3 的考勤 JSON 后先对姓名脱敏，再写入 data.json（源头脱敏）
-  let maskedContent = contentText;
+  // 1. 休息天数：ehr_rest.json -> 脱敏 -> data.json
+  let restText;
   try {
-    const obj = JSON.parse(contentText);
-    const masked = {};
-    Object.keys(obj).forEach(function (name) {
-      masked[maskName(name)] = obj[name];
-    });
-    maskedContent = JSON.stringify(masked);
+    restText = await getS3("/kaiwen/ehr_rest.json");
   } catch (e) {
-    console.warn("content 非标准 JSON，跳过脱敏：", e.message);
+    console.warn("读取 ehr_rest.json 失败：", e.message);
+    restText = "";
   }
+  let maskedRest = restText;
+  if (restText) {
+    try {
+      const obj = JSON.parse(restText);
+      const masked = {};
+      Object.keys(obj).forEach(function (name) {
+        masked[maskName(name)] = obj[name];
+      });
+      maskedRest = JSON.stringify(masked);
+    } catch (e) {
+      console.warn("ehr_rest.json 非标准 JSON，跳过脱敏：", e.message);
+    }
+  }
+  fs.writeFileSync("data.json", JSON.stringify({
+    updatedAt: now,
+    content: maskedRest
+  }, null, 2), "utf-8");
 
-  const output = {
-    updatedAt: beijingTime(),
-    content: maskedContent
-  };
+  // 2. 当月排班考勤表（带差异）：ehr_schedule.json -> 脱敏 -> schedule.json
+  let schedText;
+  try {
+    schedText = await getS3("/kaiwen/ehr_schedule.json");
+  } catch (e) {
+    console.warn("读取 ehr_schedule.json 失败：", e.message);
+    schedText = "";
+  }
+  let schedule = null;
+  if (schedText) {
+    try {
+      const obj = JSON.parse(schedText);
+      obj.rows = (obj.rows || []).map(function (r) {
+        return Object.assign({}, r, { name: maskName(r.name) });
+      });
+      schedule = Object.assign({ updatedAt: now }, obj);
+    } catch (e) {
+      console.warn("ehr_schedule.json 非标准 JSON：", e.message);
+    }
+  }
+  fs.writeFileSync("schedule.json", JSON.stringify(schedule, null, 2), "utf-8");
 
-  fs.writeFileSync("data.json", JSON.stringify(output, null, 2), "utf-8");
-  console.log("✅成功生成 data.json");
+  console.log("✅成功生成 data.json 与 schedule.json");
 }
 
 run().catch((err) => {

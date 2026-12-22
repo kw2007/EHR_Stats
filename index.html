@@ -15,6 +15,7 @@
   .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
   .title { font-size: 26px; font-weight: bold; margin-bottom: 4px; }
   .meta { font-size: 14px; color: #757575; margin-bottom: 12px; }
+  .zoom { zoom: 0.8; }
   .card {
     background: #fff;
     border: 1px solid #E0E0E0;
@@ -28,13 +29,31 @@
   .name { font-size: 16px; color: #222; }
   .rest { font-size: 13px; color: #2E7D32; text-align: right; max-width: 60%; }
   .err { color: #C62828; }
+  .section-title { font-size: 20px; font-weight: bold; margin: 14px 0 8px; }
+  .table-card {
+    background: #fff; border: 1px solid #E0E0E0; border-radius: 14px;
+    padding: 10px; overflow-x: auto;
+  }
+  table { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+  th, td {
+    border: 1px solid #E0E0E0; height: 34px; min-width: 34px;
+    text-align: center; padding: 2px 4px;
+  }
+  th { background: #E8F0FE; color: #1565C0; font-weight: bold; position: sticky; top: 0; }
+  td.nm { background: #F7F9FC; color: #333; font-weight: bold; position: sticky; left: 0; z-index: 1; }
+  td.diff { background: #FFF3CD; color: #F9A825; font-weight: bold; cursor: pointer; }
+  .hint { font-size: 12px; color: #757575; margin-top: 6px; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="title">石基店考勤休息统计</div>
   <div class="meta" id="ts">数据更新时间：加载中…</div>
-  <div id="list"></div>
+  <div id="list" class="zoom"></div>
+  <div class="section-title">当月排班考勤表</div>
+  <div class="meta" id="sched-ts">加载中…</div>
+  <div class="table-card" id="table"></div>
+  <div class="hint" id="hint"></div>
 </div>
 
 <script>
@@ -72,6 +91,60 @@ function render(d) {
   });
 }
 
+function showDiff(name, date, cell) {
+  alert(name + " · " + date + "\n系统：" + (cell.sys || "空") + " / 排班：" + (cell.s || "空"));
+}
+
+function renderSchedule(s) {
+  const box = document.getElementById("table");
+  const hint = document.getElementById("hint");
+  document.getElementById("sched-ts").innerText =
+    "考勤表更新时间：" + (s && s.updatedAt ? s.updatedAt : "—");
+  box.innerHTML = "";
+  if (!s || !s.dates || !s.rows || !s.rows.length) {
+    box.innerText = "暂无考勤表数据";
+    hint.innerText = "";
+    return;
+  }
+  const table = document.createElement("table");
+  const thead = document.createElement("tr");
+  const h0 = document.createElement("th");
+  h0.innerText = "姓名";
+  thead.appendChild(h0);
+  s.dates.forEach(function (d) {
+    const th = document.createElement("th");
+    th.innerText = d;
+    thead.appendChild(th);
+  });
+  table.appendChild(thead);
+  let diffCount = 0;
+  s.rows.forEach(function (r) {
+    const tr = document.createElement("tr");
+    const nm = document.createElement("td");
+    nm.className = "nm";
+    nm.innerText = r.name;
+    tr.appendChild(nm);
+    (r.cells || []).forEach(function (c, idx) {
+      const td = document.createElement("td");
+      if (c.diff) {
+        diffCount++;
+        td.className = "diff";
+        td.innerText = "❗";
+        (function (name, date, cell) {
+          td.onclick = function () { showDiff(name, date, cell); };
+        })(r.name, s.dates[idx], c);
+      } else {
+        td.innerText = c.s || "";
+        if (c.s === "休息") td.style.color = "#2E7D32";
+      }
+      tr.appendChild(td);
+    });
+    table.appendChild(tr);
+  });
+  box.appendChild(table);
+  hint.innerText = "共 " + diffCount + " 处差异，点击黄色 ❗ 查看系统排班与排班表差异";
+}
+
 async function load() {
   try {
     const resp = await fetch("data.json?t=" + Date.now());
@@ -80,6 +153,13 @@ async function load() {
   } catch (e) {
     document.getElementById("ts").innerText = "读取失败：" + e.message;
     document.getElementById("ts").className = "meta err";
+  }
+  try {
+    const resp = await fetch("schedule.json?t=" + Date.now());
+    if (resp.ok) renderSchedule(await resp.json());
+    else document.getElementById("sched-ts").innerText = "考勤表读取失败：http " + resp.status;
+  } catch (e) {
+    document.getElementById("sched-ts").innerText = "考勤表读取失败：" + e.message;
   }
 }
 
