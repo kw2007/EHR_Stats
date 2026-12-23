@@ -108,12 +108,13 @@ function restWeight(v) {
   return 0;
 }
 function fmtNum(v) { return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10); }
+function fmtRen(v) { return Math.abs(v - 0.5) < 0.001 ? "半个" : (Math.abs(v - 1) < 0.001 ? "一个" : fmtNum(v) + "个"); }
 function showDiff(name, date, cell) {
   const sys = cell.sys || "空", sched = cell.s || "空";
   let msg = name + " · " + date + "\n系统：" + sys + " / 排班：" + sched;
   const d = restWeight(sched) - restWeight(sys);
-  if (d > 0.001) msg += "\n可能是 欠系统" + fmtNum(d) + "天";
-  else if (d < -0.001) msg += "\n可能是 补系统" + fmtNum(-d) + "天";
+  if (d > 0.001) msg += "\n可能是达标 多调" + fmtRen(d) + "人效，所以欠系统" + fmtNum(d) + "天";
+  else if (d < -0.001) msg += "\n可能是不达标 降低" + fmtRen(-d) + "人效 所以补回" + fmtNum(-d) + "天";
   alert(msg);
 }
 
