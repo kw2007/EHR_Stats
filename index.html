@@ -102,8 +102,19 @@ function render(d) {
   });
 }
 
+function restWeight(v) {
+  if (v === "休息") return 1;
+  if (v === "半休") return 0.5;
+  return 0;
+}
+function fmtNum(v) { return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10); }
 function showDiff(name, date, cell) {
-  alert(name + " · " + date + "\n系统：" + (cell.sys || "空") + " / 排班：" + (cell.s || "空"));
+  const sys = cell.sys || "空", sched = cell.s || "空";
+  let msg = name + " · " + date + "\n系统：" + sys + " / 排班：" + sched;
+  const d = restWeight(sched) - restWeight(sys);
+  if (d > 0.001) msg += "\n可能是 欠系统" + fmtNum(d) + "天";
+  else if (d < -0.001) msg += "\n可能是 补系统" + fmtNum(-d) + "天";
+  alert(msg);
 }
 
 function renderSchedule(s) {
