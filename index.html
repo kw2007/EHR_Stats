@@ -51,6 +51,7 @@
 <div class="wrap">
   <div class="title">石基店考勤休息统计</div>
   <div class="meta" id="ts">数据更新时间：加载中…</div>
+  <div class="meta" style="color:#C62828">差异来源可能是 达标调多人效 或者 不达标调少人效 或者 系统调了排班表没调 或者 打卡考勤系统BUG</div>
   <div id="list" class="zoom"></div>
   <div class="section-title">当月排班考勤表</div>
   <div class="meta" id="sched-ts">加载中…</div>
@@ -89,8 +90,11 @@ function render(d) {
     const v = obj[name];
     if (v && typeof v === "object") {
       r.innerText = "系统休" + v.sys + "天  排班表" + v.sched + "天";
+      const same = Math.abs(Number(v.sys) - Number(v.sched)) < 0.001;
+      r.style.color = same ? "#2E7D32" : "#C62828";
     } else {
       r.innerText = "系统休" + v + "天";
+      r.style.color = "#2E7D32";
     }
     card.appendChild(n);
     card.appendChild(r);
