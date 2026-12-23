@@ -121,7 +121,13 @@ async function run() {
       const obj = JSON.parse(restText);
       const masked = {};
       Object.keys(obj).forEach(function (name) {
-        masked[maskName(name)] = obj[name];
+        const val = obj[name];
+        if (val && typeof val === "object") {
+          masked[maskName(name)] = Object.assign({}, val, { name: undefined });
+          delete masked[maskName(name)].name;
+        } else {
+          masked[maskName(name)] = val;
+        }
       });
       maskedRest = JSON.stringify(masked);
     } catch (e) {
