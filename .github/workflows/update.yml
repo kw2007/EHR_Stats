@@ -2,16 +2,9 @@ name: Update S3 Data
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: write
-
-concurrency:
-  group: update-s3-data
-  cancel-in-progress: false
 
 jobs:
   update:
@@ -40,9 +33,5 @@ jobs:
           git add data.json schedule.json
           git diff --staged --quiet && { echo "无变化，跳过"; exit 0; }
           git commit -m "auto update s3 data [skip ci]"
-          for i in 1 2 3; do
-            git fetch origin main
-            git rebase origin/main || { git rebase --abort; echo "rebase 失败"; exit 1; }
-            git push origin main && break
-            sleep 2
-          done
+          git pull --rebase --autostash
+          git push
