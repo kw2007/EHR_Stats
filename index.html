@@ -113,8 +113,8 @@ function showDiff(name, date, cell) {
   const sys = cell.sys || "空", sched = cell.s || "空";
   let msg = name + " · " + date + "\n系统：" + sys + " / 排班：" + sched;
   const d = restWeight(sched) - restWeight(sys);
-  if (d > 0.001) msg += "\n可能是达标 多调" + fmtRen(d) + "人效，所以欠系统" + fmtNum(d) + "天";
-  else if (d < -0.001) msg += "\n可能是不达标 降低" + fmtRen(-d) + "人效 所以补回" + fmtNum(-d) + "天";
+  if (d > 0.001) msg += "\n可能原因 营业额超标\n多调" + fmtRen(d) + "人效，所以欠系统" + fmtNum(d) + "天";
+  else if (d < -0.001) msg += "\n可能原因 营业额不达标\n降低" + fmtRen(-d) + "人效 所以补回" + fmtNum(-d) + "天";
   alert(msg);
 }
 
