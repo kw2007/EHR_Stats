@@ -2,6 +2,13 @@ name: Update S3 Data
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: "要同步的文件"
+        required: false
+        default: "all"
+        type: choice
+        options: [all, 统计, 系统表, 排班表]
 
 permissions:
   contents: write
@@ -23,7 +30,7 @@ jobs:
           NAME: ${{ secrets.NAME }}
           KEY: ${{ secrets.KEY }}
         run: |
-          node gets3.js
+          node gets3.js "${{ inputs.target }}"
           test -s 统计.json || { echo "统计.json 未生成或为空"; exit 1; }
           test -s 系统表.json || { echo "系统表.json 未生成或为空"; exit 1; }
           test -s 排班表.json || { echo "排班表.json 未生成或为空"; exit 1; }
@@ -32,7 +39,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add 统计.json 系统表.json 排班表.json
+          case "${{ inputs.target }}" in
+            统计)   FILES="统计.json" ;;
+            系统表) FILES="系统表.json" ;;
+            排班表) FILES="排班表.json" ;;
+            *)      FILES="统计.json 系统表.json 排班表.json" ;;
+          esac
+          git add $FILES
           git diff --staged --quiet && { echo "无变化，跳过"; exit 0; }
           git commit -m "auto update s3 data [skip ci]"
           git pull --rebase --autostash
