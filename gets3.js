@@ -110,67 +110,75 @@ async function getS3(name) {
 }
 
 async function run() {
-  const now = beijingTime();
+  const target = process.argv[2] || "all";
+  console.log("target=" + target);
+  const want = (name) => target === "all" || target === name;
 
-  // 1. 纯统计：统计.json -> 姓名脱敏 -> 统计.json（仓库根目录）
-  let statsText;
-  try {
-    statsText = await getS3("统计.json");
-  } catch (e) {
-    console.warn("读取 S3 统计.json 失败：", e.message);
-    statsText = "";
-  }
-  let maskedStats = statsText;
-  if (statsText) {
+  if (want("统计")) {
+    // 纯统计：统计.json -> 姓名脱敏 -> 统计.json（仓库根目录）
+    let statsText;
     try {
-      const obj = JSON.parse(statsText);
-      const masked = {};
-      Object.keys(obj).forEach(function (name) {
-        masked[maskName(name)] = obj[name];
-      });
-      maskedStats = JSON.stringify(masked);
+      statsText = await getS3("统计.json");
     } catch (e) {
-      console.warn("统计.json 非标准 JSON，跳过脱敏：", e.message);
+      console.warn("读取 S3 统计.json 失败：", e.message);
+      statsText = "";
     }
+    let maskedStats = statsText;
+    if (statsText) {
+      try {
+        const obj = JSON.parse(statsText);
+        const masked = {};
+        Object.keys(obj).forEach(function (name) {
+          masked[maskName(name)] = obj[name];
+        });
+        maskedStats = JSON.stringify(masked);
+      } catch (e) {
+        console.warn("统计.json 非标准 JSON，跳过脱敏：", e.message);
+      }
+    }
+    fs.writeFileSync("统计.json", JSON.stringify({
+      updatedAt: beijingTime(),
+      content: maskedStats
+    }, null, 2), "utf-8");
   }
-  fs.writeFileSync("统计.json", JSON.stringify({
-    updatedAt: now,
-    content: maskedStats
-  }, null, 2), "utf-8");
 
-  // 2. 系统考勤表：系统表.json -> 姓名脱敏 -> 系统表.json
-  let attText;
-  try {
-    attText = await getS3("系统表.json");
-  } catch (e) {
-    console.warn("读取 S3 系统表.json 失败：", e.message);
-    attText = "";
-  }
-  let attendance = null;
-  if (attText) {
+  if (want("系统表")) {
+    // 系统考勤表：系统表.json -> 姓名脱敏 -> 系统表.json
+    let attText;
     try {
-      const obj = JSON.parse(attText);
-      obj.rows = (obj.rows || []).map(function (r) {
-        return Object.assign({}, r, { name: maskName(r.name) });
-      });
-      attendance = Object.assign({ updatedAt: now }, obj);
+      attText = await getS3("系统表.json");
     } catch (e) {
-      console.warn("系统表.json 非标准 JSON：", e.message);
+      console.warn("读取 S3 系统表.json 失败：", e.message);
+      attText = "";
     }
+    let attendance = null;
+    if (attText) {
+      try {
+        const obj = JSON.parse(attText);
+        obj.rows = (obj.rows || []).map(function (r) {
+          return Object.assign({}, r, { name: maskName(r.name) });
+        });
+        attendance = Object.assign({ updatedAt: beijingTime() }, obj);
+      } catch (e) {
+        console.warn("系统表.json 非标准 JSON：", e.message);
+      }
+    }
+    fs.writeFileSync("系统表.json", JSON.stringify(attendance, null, 2), "utf-8");
   }
-  fs.writeFileSync("系统表.json", JSON.stringify(attendance, null, 2), "utf-8");
 
-  // 3. 排班表（已加密）：排班表.json -> 原样保存密文 -> 排班表.json
-  let rosterText;
-  try {
-    rosterText = await getS3("排班表.json");
-  } catch (e) {
-    console.warn("读取 S3 排班表.json 失败：", e.message);
-    rosterText = "";
+  if (want("排班表")) {
+    // 排班表（已加密）：排班表.json -> 原样保存密文 -> 排班表.json
+    let rosterText;
+    try {
+      rosterText = await getS3("排班表.json");
+    } catch (e) {
+      console.warn("读取 S3 排班表.json 失败：", e.message);
+      rosterText = "";
+    }
+    fs.writeFileSync("排班表.json", rosterText || "", "utf-8");
   }
-  fs.writeFileSync("排班表.json", rosterText || "", "utf-8");
 
-  console.log("✅成功生成 统计.json、系统表.json、排班表.json");
+  console.log("✅成功生成目标文件");
 }
 
 run().catch((err) => {
