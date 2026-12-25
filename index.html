@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta property="og:image" content="https://kw2007.github.io/EHR_Stats/share.png">
 <link rel="icon" type="image/x-icon" href="favicon.ico?v=3">
-<title>EHR系统 - 石基店考勤休息统计</title>
+<title>EHR系统 - 石基店考勤统计</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -29,7 +29,7 @@
     justify-content: space-between;
   }
   .name { font-size: 16px; color: #222; }
-  .rest { font-size: 13px; color: #2E7D32; text-align: right; max-width: 60%; }
+  .rest { font-size: 13px; color: #2E7D32; text-align: right; }
   .err { color: #C62828; }
   .section-title { font-size: 20px; font-weight: bold; margin: 14px 0 8px; }
   .table-card {
@@ -41,34 +41,54 @@
     border: 1px solid #E0E0E0; height: 34px; min-width: 34px;
     text-align: center; padding: 2px 4px;
   }
-  th { background: #E8F0FE; color: #1565C0; font-weight: bold; position: sticky; top: 0; }
-  td.nm { background: #F7F9FC; color: #333; font-weight: bold; position: sticky; left: 0; z-index: 1; }
-  td.diff { background: #FFF3CD; color: #F9A825; font-weight: bold; cursor: pointer; }
-  .hint { font-size: 12px; color: #757575; margin-top: 6px; }
+  th { background: #E8F0FE; color: #1565C0; font-weight: bold; }
+  td.nm { background: #F7F9FC; color: #333; font-weight: bold; }
+  .lock { text-align: center; padding: 28px 16px; }
+  .lock input {
+    width: 140px; padding: 8px; font-size: 16px; letter-spacing: 4px;
+    text-align: center; border: 1px solid #B0BEC5; border-radius: 8px;
+  }
+  .lock button {
+    margin-left: 8px; padding: 9px 18px; font-size: 15px; color: #fff;
+    background: #1565C0; border: 0; border-radius: 8px; cursor: pointer;
+  }
+  .lock .msg { color: #C62828; font-size: 13px; min-height: 18px; margin-top: 10px; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <div class="title">石基店考勤休息统计</div>
-  <div class="meta" id="ts">数据更新时间：加载中…</div>
-  <div class="meta" style="color:#C62828">差异来源可能是 达标调多人效 或者 不达标调少人效 或者 系统调了排班表没调 或者 打卡考勤系统BUG</div>
+  <div class="title">石基店考勤统计</div>
+  <div class="meta" id="ts">统计更新时间：加载中…</div>
   <div id="list" class="zoom"></div>
-  <div class="section-title">当月排班考勤表</div>
-  <div class="meta" id="sched-ts">加载中…</div>
-  <div class="table-card" id="table"></div>
-  <div class="hint" id="hint"></div>
+
+  <div class="section-title">系统考勤表</div>
+  <div class="meta" id="att-ts">加载中…</div>
+  <div class="table-card" id="att-table"></div>
+
+  <div class="section-title">排班表</div>
+  <div id="roster-area">
+    <div class="table-card lock" id="roster-lock">
+      <div>请输入密码查看排班表</div>
+      <div style="margin-top:12px">
+        <input id="pw" type="password" inputmode="numeric" placeholder="密码" autocomplete="off">
+        <button id="unlock-btn" type="button">查看</button>
+      </div>
+      <div class="msg" id="pw-msg"></div>
+    </div>
+    <div class="table-card" id="roster-table" style="display:none"></div>
+  </div>
 </div>
 
 <script>
-function render(d) {
-  document.getElementById("ts").innerText = "数据更新时间：" + (d.updatedAt || "—");
+const PASSWORD = "666666";
 
+function render(d) {
+  document.getElementById("ts").innerText = "统计更新时间：" + (d.updatedAt || "—");
   let obj = d.content;
   if (typeof obj === "string") {
     try { obj = JSON.parse(obj); } catch (e) { obj = {}; }
   }
   if (!obj || typeof obj !== "object") obj = {};
-
   const list = document.getElementById("list");
   list.innerHTML = "";
   const entries = Object.keys(obj);
@@ -88,46 +108,17 @@ function render(d) {
     const r = document.createElement("span");
     r.className = "rest";
     const v = obj[name];
-    if (v && typeof v === "object") {
-      r.innerText = "系统休" + v.sys + "天  排班表" + v.sched + "天";
-      const same = Math.abs(Number(v.sys) - Number(v.sched)) < 0.001;
-      r.style.color = same ? "#2E7D32" : "#C62828";
-    } else {
-      r.innerText = "系统休" + v + "天";
-      r.style.color = "#2E7D32";
-    }
+    r.innerText = "系统休" + (v && typeof v === "object" ? v.sys : v) + "天";
     card.appendChild(n);
     card.appendChild(r);
     list.appendChild(card);
   });
 }
 
-function restWeight(v) {
-  if (v === "休" || v === "休息") return 1;
-  if (v === "上休" || v === "下休" || v === "半休" || v === "半天") return 0.5;
-  return 0;
-}
-function fmtNum(v) { return Number.isInteger(v) ? String(v) : String(Math.round(v * 10) / 10); }
-function fmtRen(v) { return Math.abs(v - 0.5) < 0.001 ? "半个" : (Math.abs(v - 1) < 0.001 ? "一个" : fmtNum(v) + "个"); }
-function showDiff(name, date, cell) {
-  const sys = cell.sys || "空", sched = cell.s || "空";
-  let msg = name + " · " + date + "\n系统：" + sys + " / 排班：" + sched;
-  const d = restWeight(sched) - restWeight(sys);
-  if (Math.abs(d) < 0.001 && sys !== sched) msg += "\n可能是搞错了";
-  else if (d > 0.001) msg += "\n可能原因 营业额超标\n多调" + fmtRen(d) + "人效，所以欠系统" + fmtNum(d) + "天";
-  else if (d < -0.001) msg += "\n可能原因 营业额不达标\n降低" + fmtRen(-d) + "人效 所以补回" + fmtNum(-d) + "天";
-  alert(msg);
-}
-
-function renderSchedule(s) {
-  const box = document.getElementById("table");
-  const hint = document.getElementById("hint");
-  document.getElementById("sched-ts").innerText =
-    "考勤表更新时间：" + (s && s.updatedAt ? s.updatedAt : "—");
+function renderTable(box, s) {
   box.innerHTML = "";
   if (!s || !s.dates || !s.rows || !s.rows.length) {
-    box.innerText = "暂无考勤表数据";
-    hint.innerText = "";
+    box.innerText = "暂无数据";
     return;
   }
   const table = document.createElement("table");
@@ -141,37 +132,36 @@ function renderSchedule(s) {
     thead.appendChild(th);
   });
   table.appendChild(thead);
-  let diffCount = 0;
   s.rows.forEach(function (r) {
     const tr = document.createElement("tr");
     const nm = document.createElement("td");
     nm.className = "nm";
     nm.innerText = r.name;
     tr.appendChild(nm);
-    (r.cells || []).forEach(function (c, idx) {
+    (r.cells || []).forEach(function (c) {
       const td = document.createElement("td");
-      if (c.diff) {
-        diffCount++;
-        td.className = "diff";
-        td.innerText = "❗";
-        (function (name, date, cell) {
-          td.onclick = function () { showDiff(name, date, cell); };
-        })(r.name, s.dates[idx], c);
-      } else {
-        td.innerText = c.s || "";
-        if (c.s === "休") td.style.color = "#2E7D32";
-      }
+      td.innerText = c || "";
+      if (td.innerText === "休") td.style.color = "#2E7D32";
       tr.appendChild(td);
     });
     table.appendChild(tr);
   });
   box.appendChild(table);
-  hint.innerText = "共 " + diffCount + " 处差异，点击黄色 ❗ 查看系统排班与排班表差异";
+}
+
+// AES-CBC + SHA-256(密码) 全 32 字节作 AES-256 密钥，与 App Crypto.java 一致
+async function decrypt(pwd, envelope) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pwd));
+  const key = await crypto.subtle.importKey("raw", hash, { name: "AES-CBC" }, false, ["decrypt"]);
+  const iv = Uint8Array.from(atob(envelope.iv), c => c.charCodeAt(0));
+  const ct = Uint8Array.from(atob(envelope.ct), c => c.charCodeAt(0));
+  const plain = await crypto.subtle.decrypt({ name: "AES-CBC", iv }, key, ct);
+  return new TextDecoder().decode(plain);
 }
 
 async function load() {
   try {
-    const resp = await fetch("data.json?t=" + Date.now());
+    const resp = await fetch("统计.json?t=" + Date.now());
     if (!resp.ok) throw new Error("http " + resp.status);
     render(await resp.json());
   } catch (e) {
@@ -179,15 +169,56 @@ async function load() {
     document.getElementById("ts").className = "meta err";
   }
   try {
-    const resp = await fetch("schedule.json?t=" + Date.now());
-    if (resp.ok) renderSchedule(await resp.json());
-    else document.getElementById("sched-ts").innerText = "考勤表读取失败：http " + resp.status;
+    const resp = await fetch("系统表.json?t=" + Date.now());
+    if (!resp.ok) throw new Error("http " + resp.status);
+    const s = await resp.json();
+    document.getElementById("att-ts").innerText = "考勤表更新时间：" + (s && s.updatedAt ? s.updatedAt : "—");
+    renderTable(document.getElementById("att-table"), s);
   } catch (e) {
-    document.getElementById("sched-ts").innerText = "考勤表读取失败：" + e.message;
+    document.getElementById("att-ts").innerText = "系统表读取失败：" + e.message;
   }
 }
 
+let rosterEnvelope = null;
+async function readRoster() {
+  try {
+    const resp = await fetch("排班表.json?t=" + Date.now());
+    if (!resp.ok) throw new Error("http " + resp.status);
+    const text = await resp.text();
+    rosterEnvelope = text ? JSON.parse(text) : null;
+  } catch (e) {
+    document.getElementById("pw-msg").innerText = "排班表读取失败：" + e.message;
+  }
+}
+
+async function unlock() {
+  const msg = document.getElementById("pw-msg");
+  msg.innerText = "";
+  if (!rosterEnvelope) await readRoster();
+  if (!rosterEnvelope || !rosterEnvelope.ct) {
+    msg.innerText = "暂无排班表数据";
+    return;
+  }
+  if (document.getElementById("pw").value !== PASSWORD) {
+    msg.innerText = "密码错误";
+    return;
+  }
+  try {
+    const plain = await decrypt(PASSWORD, rosterEnvelope);
+    const s = JSON.parse(plain);
+    renderTable(document.getElementById("roster-table"), s);
+    document.getElementById("roster-lock").style.display = "none";
+    document.getElementById("roster-table").style.display = "block";
+  } catch (e) {
+    msg.innerText = "解密失败：" + e.message;
+  }
+}
+
+document.getElementById("unlock-btn").onclick = unlock;
+document.getElementById("pw").onkeydown = function (e) { if (e.key === "Enter") unlock(); };
+
 load();
+readRoster();
 </script>
 </body>
 </html>
