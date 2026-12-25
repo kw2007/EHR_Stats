@@ -36,13 +36,17 @@
     background: #fff; border: 1px solid #E0E0E0; border-radius: 14px;
     padding: 10px; overflow-x: auto;
   }
-  table { border-collapse: collapse; font-size: 12px; white-space: nowrap; }
+  table { border-collapse: separate; border-spacing: 0; font-size: 12px; white-space: nowrap; }
   th, td {
-    border: 1px solid #E0E0E0; height: 34px; min-width: 34px;
-    text-align: center; padding: 2px 4px;
+    border-right: 1px solid #E0E0E0; border-bottom: 1px solid #E0E0E0;
+    height: 34px; min-width: 34px; text-align: center; padding: 2px 4px;
   }
   th { background: #E8F0FE; color: #1565C0; font-weight: bold; }
-  td.nm { background: #F7F9FC; color: #333; font-weight: bold; }
+  th.nm, td.nm {
+    position: sticky; left: 0; z-index: 3; min-width: 76px;
+    background: #F7F9FC; color: #333; font-weight: bold;
+  }
+  th.nm { background: #E8F0FE; color: #1565C0; z-index: 4; }
   .lock { text-align: center; padding: 28px 16px; }
   .lock input {
     width: 140px; padding: 8px; font-size: 16px; letter-spacing: 4px;
@@ -113,23 +117,63 @@ function render(d) {
   });
 }
 
+// 与 App weekdayOf 一致：按日期算星期简称（一~日）
+const WD = ["日", "一", "二", "三", "四", "五", "六"];
+function weekdaysOf(dates, updatedAt) {
+  const y0 = updatedAt && /^\d{4}/.test(updatedAt) ? parseInt(updatedAt.slice(0, 4)) : new Date().getFullYear();
+  const m0 = updatedAt && /^\d{4}-\d{2}/.test(updatedAt) ? parseInt(updatedAt.slice(5, 7)) : new Date().getMonth() + 1;
+  const pureDay = dates.length && !String(dates[0]).includes("-");
+  const out = [];
+  if (!pureDay) {
+    // 系统表：MM-DD
+    dates.forEach(function (d) {
+      const p = String(d).split("-");
+      if (p.length < 2) { out.push(""); return; }
+      const mm = parseInt(p[0]), dd = parseInt(p[1]);
+      out.push(WD[new Date(y0, mm - 1, dd).getDay()]);
+    });
+    return out;
+  }
+  // 排班表：纯日，按考勤周期（首日>=26 属上月，遇日号回落月份+1）
+  let y = y0, m = m0;
+  if (parseInt(dates[0]) >= 26) { m--; if (m === 0) { m = 12; y--; } }
+  let prev = -1;
+  dates.forEach(function (d) {
+    const n = parseInt(d);
+    if (prev > n) { m++; if (m === 13) { m = 1; y++; } }
+    prev = n;
+    out.push(WD[new Date(y, m - 1, n).getDay()]);
+  });
+  return out;
+}
+
 function renderTable(box, s) {
   box.innerHTML = "";
   if (!s || !s.dates || !s.rows || !s.rows.length) {
     box.innerText = "暂无数据";
     return;
   }
+  const wds = weekdaysOf(s.dates, s.updatedAt);
   const table = document.createElement("table");
-  const thead = document.createElement("tr");
+  const wtr = document.createElement("tr");
   const h0 = document.createElement("th");
+  h0.className = "nm";
   h0.innerText = "姓名";
-  thead.appendChild(h0);
+  h0.rowSpan = 2;
+  wtr.appendChild(h0);
+  s.dates.forEach(function (d, i) {
+    const th = document.createElement("th");
+    th.innerText = wds[i] || "";
+    wtr.appendChild(th);
+  });
+  table.appendChild(wtr);
+  const dtr = document.createElement("tr");
   s.dates.forEach(function (d) {
     const th = document.createElement("th");
     th.innerText = d;
-    thead.appendChild(th);
+    dtr.appendChild(th);
   });
-  table.appendChild(thead);
+  table.appendChild(dtr);
   s.rows.forEach(function (r) {
     const tr = document.createElement("tr");
     const nm = document.createElement("td");
