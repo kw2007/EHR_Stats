@@ -141,7 +141,7 @@ function renderTable(box, s) {
     (r.cells || []).forEach(function (c) {
       const td = document.createElement("td");
       td.innerText = c || "";
-      if (td.innerText === "休") td.style.color = "#2E7D32";
+      if (["休", "上休", "下休", "半休"].includes(td.innerText.trim())) td.style.color = "#2E7D32";
       tr.appendChild(td);
     });
     table.appendChild(tr);
