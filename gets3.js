@@ -6,13 +6,14 @@ const HOST = "s3.cstcloud.cn";
 const REGION = "us-east-1";
 const SERVICE = "s3";
 const USER_AGENT = "rclone/v1.68.0";
+const DIR = "/kaiwen/EHR/";
 
 const ACCESS_KEY = process.env.NAME;
 const SECRET_KEY = process.env.KEY;
 
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-// 北京时间：X月X日 X时X分X秒（UTC+8 偏移取 UTC 字段，不依赖运行环境时区）
+// 北京时间：X月X日 X时X分X秒
 function beijingTime(d = new Date()) {
   const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
   const M = bj.getUTCMonth() + 1;
@@ -23,14 +24,12 @@ function beijingTime(d = new Date()) {
   return M + "月" + D + "日 " + h + "时" + m + "分" + sec + "秒";
 }
 
-// 名字脱敏：只留姓，其余每个字符换成 x（刘文凯->刘xx，柯容->柯x）
 function maskName(name) {
   const chars = Array.from(name || "");
   if (chars.length <= 1) return name;
   return chars[0] + "x".repeat(chars.length - 1);
 }
 
-// 清洗函数：过滤掉大于255的特殊Unicode字符，解决 8209 ByteString报错
 const safe = (s) => {
   if (typeof s !== "string") return s;
   return s.replace(/[^\x00-\xff]/g, "");
@@ -85,9 +84,15 @@ function signS3(canonicalUri) {
   return { amzDate, authorization };
 }
 
-async function getS3(canonicalUri) {
-  const { amzDate, authorization } = signS3(canonicalUri);
-  const url = `https://${safe(HOST)}${safe(canonicalUri)}`;
+// 中文对象名：canonical URI 与请求 URL 都用同一份百分号编码路径
+function objectUri(name) {
+  return DIR + encodeURIComponent(name);
+}
+
+async function getS3(name) {
+  const uri = objectUri(name);
+  const { amzDate, authorization } = signS3(uri);
+  const url = `https://${safe(HOST)}${uri}`;
   const res = await fetch(url, {
     method: "GET",
     headers: {
@@ -107,61 +112,65 @@ async function getS3(canonicalUri) {
 async function run() {
   const now = beijingTime();
 
-  // 1. 休息天数：ehr_rest.json -> 脱敏 -> data.json
-  let restText;
+  // 1. 纯统计：统计.json -> 姓名脱敏 -> 统计.json（仓库根目录）
+  let statsText;
   try {
-    restText = await getS3("/kaiwen/ehr_rest.json");
+    statsText = await getS3("统计.json");
   } catch (e) {
-    console.warn("读取 ehr_rest.json 失败：", e.message);
-    restText = "";
+    console.warn("读取 S3 统计.json 失败：", e.message);
+    statsText = "";
   }
-  let maskedRest = restText;
-  if (restText) {
+  let maskedStats = statsText;
+  if (statsText) {
     try {
-      const obj = JSON.parse(restText);
+      const obj = JSON.parse(statsText);
       const masked = {};
       Object.keys(obj).forEach(function (name) {
-        const val = obj[name];
-        if (val && typeof val === "object") {
-          masked[maskName(name)] = Object.assign({}, val, { name: undefined });
-          delete masked[maskName(name)].name;
-        } else {
-          masked[maskName(name)] = val;
-        }
+        masked[maskName(name)] = obj[name];
       });
-      maskedRest = JSON.stringify(masked);
+      maskedStats = JSON.stringify(masked);
     } catch (e) {
-      console.warn("ehr_rest.json 非标准 JSON，跳过脱敏：", e.message);
+      console.warn("统计.json 非标准 JSON，跳过脱敏：", e.message);
     }
   }
-  fs.writeFileSync("data.json", JSON.stringify({
+  fs.writeFileSync("统计.json", JSON.stringify({
     updatedAt: now,
-    content: maskedRest
+    content: maskedStats
   }, null, 2), "utf-8");
 
-  // 2. 当月排班考勤表（带差异）：ehr_schedule.json -> 脱敏 -> schedule.json
-  let schedText;
+  // 2. 系统考勤表：系统表.json -> 姓名脱敏 -> 系统表.json
+  let attText;
   try {
-    schedText = await getS3("/kaiwen/ehr_schedule.json");
+    attText = await getS3("系统表.json");
   } catch (e) {
-    console.warn("读取 ehr_schedule.json 失败：", e.message);
-    schedText = "";
+    console.warn("读取 S3 系统表.json 失败：", e.message);
+    attText = "";
   }
-  let schedule = null;
-  if (schedText) {
+  let attendance = null;
+  if (attText) {
     try {
-      const obj = JSON.parse(schedText);
+      const obj = JSON.parse(attText);
       obj.rows = (obj.rows || []).map(function (r) {
         return Object.assign({}, r, { name: maskName(r.name) });
       });
-      schedule = Object.assign({ updatedAt: now }, obj);
+      attendance = Object.assign({ updatedAt: now }, obj);
     } catch (e) {
-      console.warn("ehr_schedule.json 非标准 JSON：", e.message);
+      console.warn("系统表.json 非标准 JSON：", e.message);
     }
   }
-  fs.writeFileSync("schedule.json", JSON.stringify(schedule, null, 2), "utf-8");
+  fs.writeFileSync("系统表.json", JSON.stringify(attendance, null, 2), "utf-8");
 
-  console.log("✅成功生成 data.json 与 schedule.json");
+  // 3. 排班表（已加密）：排班表.json -> 原样保存密文 -> 排班表.json
+  let rosterText;
+  try {
+    rosterText = await getS3("排班表.json");
+  } catch (e) {
+    console.warn("读取 S3 排班表.json 失败：", e.message);
+    rosterText = "";
+  }
+  fs.writeFileSync("排班表.json", rosterText || "", "utf-8");
+
+  console.log("✅成功生成 统计.json、系统表.json、排班表.json");
 }
 
 run().catch((err) => {
