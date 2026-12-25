@@ -80,8 +80,6 @@
 </div>
 
 <script>
-const PASSWORD = "666666";
-
 function render(d) {
   document.getElementById("ts").innerText = "统计更新时间：" + (d.updatedAt || "—");
   let obj = d.content;
@@ -199,18 +197,15 @@ async function unlock() {
     msg.innerText = "暂无排班表数据";
     return;
   }
-  if (document.getElementById("pw").value !== PASSWORD) {
-    msg.innerText = "密码错误";
-    return;
-  }
+  const pwd = document.getElementById("pw").value;
   try {
-    const plain = await decrypt(PASSWORD, rosterEnvelope);
+    const plain = await decrypt(pwd, rosterEnvelope);
     const s = JSON.parse(plain);
     renderTable(document.getElementById("roster-table"), s);
     document.getElementById("roster-lock").style.display = "none";
     document.getElementById("roster-table").style.display = "block";
   } catch (e) {
-    msg.innerText = "解密失败：" + e.message;
+    msg.innerText = "密码错误或解密失败";
   }
 }
 
