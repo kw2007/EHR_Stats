@@ -125,8 +125,20 @@ async function syncKind(kind, months, now) {
   const results = await Promise.all(months.map(async (m) => {
     try {
       const text = await getS3(`${kind}/${m}.json`);
-      const content = kind === "统计" ? statsMasked(text, now) :
+      const oldPath = `${kind}/${m}.json`;
+      let content = kind === "统计" ? statsMasked(text, now) :
         (kind === "系统表" ? tableMasked(text, now) : text);
+      // 只更新时间戳行，避免与并发 workflow 的自动提交因秒级时间戳冲突
+      if (content !== null && fs.existsSync(oldPath)) {
+        const old = JSON.parse(fs.readFileSync(oldPath, "utf-8"));
+        const parsed = JSON.parse(content);
+        if (JSON.stringify(old.content) === JSON.stringify(parsed.content)
+            && JSON.stringify(old.dates) === JSON.stringify(parsed.dates)
+            && JSON.stringify(old.rows) === JSON.stringify(parsed.rows)
+            && old.updatedAt) {
+          content = JSON.stringify(Object.assign({}, parsed, { updatedAt: old.updatedAt }), null, 2);
+        }
+      }
       if (content === null) return null;
       fs.writeFileSync(`${kind}/${m}.json`, content, "utf-8");
       return m;
