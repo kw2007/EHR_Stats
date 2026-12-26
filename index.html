@@ -84,7 +84,7 @@ function renderChips(kind) {
   ALL_MONTHS.forEach(function (m) {
     const b = document.createElement("button");
     b.className = "chip" + (STATE[kind] === m ? " on" : "");
-    b.innerText = m + "月";
+    b.innerText = m.slice(3) + "月";
     b.onclick = function () { selectMonth(kind, m); };
     box.appendChild(b);
   });
@@ -148,7 +148,7 @@ function renderTable(box, s) {
 }
 
 function renderStats(d, m) {
-  document.getElementById("ts").innerText = m + "月统计更新时间：" + (d && d.updatedAt ? d.updatedAt : "—");
+  document.getElementById("ts").innerText = m + " 统计更新时间：" + (d && d.updatedAt ? d.updatedAt : "—");
   let obj = d && d.content;
   if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
   if (!obj || typeof obj !== "object") obj = {};
@@ -238,7 +238,7 @@ async function load() {
     const resp = await fetch("months.json?t=" + Date.now());
     if (!resp.ok) throw new Error("http " + resp.status);
     const obj = await resp.json();
-    ALL_MONTHS = (obj.months || []).map(Number).sort((a, b) => a - b);
+    ALL_MONTHS = (obj.months || []).map(String).sort((a, b) => a.localeCompare(b));
   } catch (e) {
     document.getElementById("ts").innerText = "月份清单读取失败：" + e.message;
     return;
