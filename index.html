@@ -8,54 +8,29 @@
 <title>EHR系统 - 石基店考勤统计</title>
 <style>
   * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: #F5F6F8;
-    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-    color: #212121;
-  }
+  body { margin: 0; background: #F5F6F8; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #212121; }
   .wrap { max-width: 640px; margin: 0 auto; padding: 16px; }
   .title { font-size: 26px; font-weight: bold; margin-bottom: 4px; }
   .meta { font-size: 14px; color: #757575; margin-bottom: 12px; }
   .zoom { zoom: 0.9; }
-  .card {
-    background: #fff;
-    border: 1px solid #E0E0E0;
-    border-radius: 14px;
-    padding: 14px 16px;
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
+  .card { background: #fff; border: 1px solid #E0E0E0; border-radius: 14px; padding: 14px 16px; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
   .name { font-size: 16px; color: #222; }
   .rest { font-size: 13px; color: #2E7D32; text-align: right; }
   .err { color: #C62828; }
   .section-title { font-size: 20px; font-weight: bold; margin: 14px 0 8px; }
-  .table-card {
-    background: #fff; border: 1px solid #E0E0E0; border-radius: 14px;
-    padding: 10px; overflow-x: auto;
-  }
+  .months { display: flex; overflow-x: auto; gap: 6px; padding: 6px 0; margin-bottom: 8px; justify-content: flex-start; }
+  .months::-webkit-scrollbar { height: 0; }
+  .chip { flex: 0 0 auto; padding: 6px 14px; font-size: 14px; border-radius: 10px; border: 1px solid #E0E0E0; background: #fff; color: #1565C0; cursor: pointer; }
+  .chip.on { background: #1565C0; color: #fff; border-color: #1565C0; font-weight: bold; }
+  .table-card { background: #fff; border: 1px solid #E0E0E0; border-radius: 14px; padding: 10px; overflow-x: auto; }
   table { border-collapse: separate; border-spacing: 0; font-size: 12px; white-space: nowrap; }
-  th, td {
-    border-right: 1px solid #E0E0E0; border-bottom: 1px solid #E0E0E0;
-    height: 34px; min-width: 34px; text-align: center; padding: 2px 4px;
-  }
+  th, td { border-right: 1px solid #E0E0E0; border-bottom: 1px solid #E0E0E0; height: 34px; min-width: 34px; text-align: center; padding: 2px 4px; }
   th { background: #E8F0FE; color: #1565C0; font-weight: bold; }
-  th.nm, td.nm {
-    position: sticky; left: 0; z-index: 3; min-width: 76px;
-    background: #F7F9FC; color: #333; font-weight: bold;
-  }
+  th.nm, td.nm { position: sticky; left: 0; z-index: 3; min-width: 76px; background: #F7F9FC; color: #333; font-weight: bold; box-shadow: 1px 0 0 #E0E0E0; }
   th.nm { background: #E8F0FE; color: #1565C0; z-index: 4; }
   .lock { text-align: center; padding: 28px 16px; }
-  .lock input {
-    width: 140px; padding: 8px; font-size: 16px; letter-spacing: 4px;
-    text-align: center; border: 1px solid #B0BEC5; border-radius: 8px;
-  }
-  .lock button {
-    margin-left: 8px; padding: 9px 18px; font-size: 15px; color: #fff;
-    background: #1565C0; border: 0; border-radius: 8px; cursor: pointer;
-  }
+  .lock input { width: 140px; padding: 8px; font-size: 16px; letter-spacing: 4px; text-align: center; border: 1px solid #B0BEC5; border-radius: 8px; }
+  .lock button { margin-left: 8px; padding: 9px 18px; font-size: 15px; color: #fff; background: #1565C0; border: 0; border-radius: 8px; cursor: pointer; }
   .lock .msg { color: #C62828; font-size: 13px; min-height: 18px; margin-top: 10px; }
 </style>
 </head>
@@ -63,13 +38,16 @@
 <div class="wrap">
   <div class="title">石基店考勤统计</div>
   <div class="meta" id="ts">统计更新时间：加载中…</div>
+  <div class="months" id="stats-months"></div>
   <div id="list" class="zoom"></div>
 
   <div class="section-title">系统考勤表</div>
   <div class="meta" id="att-ts">加载中…</div>
+  <div class="months" id="att-months"></div>
   <div class="table-card" id="att-table"></div>
 
   <div class="section-title">排班表</div>
+  <div class="months" id="roster-months"></div>
   <div id="roster-area">
     <div class="table-card lock" id="roster-lock">
       <div>请输入密码查看排班表</div>
@@ -84,57 +62,48 @@
 </div>
 
 <script>
-function render(d) {
-  document.getElementById("ts").innerText = "统计更新时间：" + (d.updatedAt || "—");
-  let obj = d.content;
-  if (typeof obj === "string") {
-    try { obj = JSON.parse(obj); } catch (e) { obj = {}; }
-  }
-  if (!obj || typeof obj !== "object") obj = {};
-  const list = document.getElementById("list");
-  list.innerHTML = "";
-  const entries = Object.keys(obj);
-  if (entries.length === 0) {
-    const c = document.createElement("div");
-    c.className = "card err";
-    c.innerText = "暂无数据";
-    list.appendChild(c);
-    return;
-  }
-  entries.forEach(function (name) {
-    const card = document.createElement("div");
-    card.className = "card";
-    const n = document.createElement("span");
-    n.className = "name";
-    n.innerText = name;
-    const r = document.createElement("span");
-    r.className = "rest";
-    const v = obj[name];
-    r.innerText = "系统休" + (v && typeof v === "object" ? v.sys : v) + "天";
-    card.appendChild(n);
-    card.appendChild(r);
-    list.appendChild(card);
+const WD = ["日", "一", "二", "三", "四", "五", "六"];
+let ALL_MONTHS = [];
+const STATE = { "统计": null, "系统表": null, "排班表": null };
+const CACHE = { "统计": {}, "系统表": {}, "排班表": {} };
+
+const URLS = {
+  "统计": m => `统计/${m}.json?t=` + Date.now(),
+  "系统表": m => `系统表/${m}.json?t=` + Date.now(),
+  "排班表": m => `排班表/${m}.json?t=` + Date.now()
+};
+
+function urlFor(kind, m) { return URLS[kind](m); }
+function latestMonth() { return ALL_MONTHS.length ? ALL_MONTHS[ALL_MONTHS.length - 1] : null; }
+
+// 月份胶囊：最新在右、往期在左；容器右滑可看更左侧往期
+function renderChips(kind) {
+  const box = document.getElementById(kind === "统计" ? "stats-months" :
+    (kind === "系统表" ? "att-months" : "roster-months"));
+  box.innerHTML = "";
+  ALL_MONTHS.forEach(function (m) {
+    const b = document.createElement("button");
+    b.className = "chip" + (STATE[kind] === m ? " on" : "");
+    b.innerText = m + "月";
+    b.onclick = function () { selectMonth(kind, m); };
+    box.appendChild(b);
   });
+  box.scrollLeft = box.scrollWidth;   // 默认滚到最右（最新）
 }
 
-// 与 App weekdayOf 一致：按日期算星期简称（一~日）
-const WD = ["日", "一", "二", "三", "四", "五", "六"];
 function weekdaysOf(dates, updatedAt) {
   const y0 = updatedAt && /^\d{4}/.test(updatedAt) ? parseInt(updatedAt.slice(0, 4)) : new Date().getFullYear();
   const m0 = updatedAt && /^\d{4}-\d{2}/.test(updatedAt) ? parseInt(updatedAt.slice(5, 7)) : new Date().getMonth() + 1;
   const pureDay = dates.length && !String(dates[0]).includes("-");
   const out = [];
   if (!pureDay) {
-    // 系统表：MM-DD
     dates.forEach(function (d) {
       const p = String(d).split("-");
       if (p.length < 2) { out.push(""); return; }
-      const mm = parseInt(p[0]), dd = parseInt(p[1]);
-      out.push(WD[new Date(y0, mm - 1, dd).getDay()]);
+      out.push(WD[new Date(y0, parseInt(p[0]) - 1, parseInt(p[1])).getDay()]);
     });
     return out;
   }
-  // 排班表：纯日，按考勤周期（首日>=26 属上月，遇日号回落月份+1）
   let y = y0, m = m0;
   if (parseInt(dates[0]) >= 26) { m--; if (m === 0) { m = 12; y--; } }
   let prev = -1;
@@ -149,40 +118,27 @@ function weekdaysOf(dates, updatedAt) {
 
 function renderTable(box, s) {
   box.innerHTML = "";
-  if (!s || !s.dates || !s.rows || !s.rows.length) {
-    box.innerText = "暂无数据";
-    return;
-  }
+  if (!s || !s.dates || !s.rows || !s.rows.length) { box.innerText = "暂无数据"; return; }
   const wds = weekdaysOf(s.dates, s.updatedAt);
   const table = document.createElement("table");
   const wtr = document.createElement("tr");
   const h0 = document.createElement("th");
-  h0.className = "nm";
-  h0.innerText = "姓名";
-  h0.rowSpan = 2;
+  h0.className = "nm"; h0.innerText = "姓名"; h0.rowSpan = 2;
   wtr.appendChild(h0);
   s.dates.forEach(function (d, i) {
-    const th = document.createElement("th");
-    th.innerText = wds[i] || "";
-    wtr.appendChild(th);
+    const th = document.createElement("th"); th.innerText = wds[i] || ""; wtr.appendChild(th);
   });
   table.appendChild(wtr);
   const dtr = document.createElement("tr");
   s.dates.forEach(function (d) {
-    const th = document.createElement("th");
-    th.innerText = d;
-    dtr.appendChild(th);
+    const th = document.createElement("th"); th.innerText = d; dtr.appendChild(th);
   });
   table.appendChild(dtr);
   s.rows.forEach(function (r) {
     const tr = document.createElement("tr");
-    const nm = document.createElement("td");
-    nm.className = "nm";
-    nm.innerText = r.name;
-    tr.appendChild(nm);
+    const nm = document.createElement("td"); nm.className = "nm"; nm.innerText = r.name; tr.appendChild(nm);
     (r.cells || []).forEach(function (c) {
-      const td = document.createElement("td");
-      td.innerText = c || "";
+      const td = document.createElement("td"); td.innerText = c || "";
       if (["休", "上休", "下休", "半休"].includes(td.innerText.trim())) td.style.color = "#2E7D32";
       tr.appendChild(td);
     });
@@ -191,7 +147,65 @@ function renderTable(box, s) {
   box.appendChild(table);
 }
 
-// AES-CBC + SHA-256(密码) 全 32 字节作 AES-256 密钥，与 App Crypto.java 一致
+function renderStats(d, m) {
+  document.getElementById("ts").innerText = m + "月统计更新时间：" + (d && d.updatedAt ? d.updatedAt : "—");
+  let obj = d && d.content;
+  if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
+  if (!obj || typeof obj !== "object") obj = {};
+  const list = document.getElementById("list");
+  list.innerHTML = "";
+  const entries = Object.keys(obj);
+  if (!entries.length) { const c = document.createElement("div"); c.className = "card err"; c.innerText = "暂无数据"; list.appendChild(c); return; }
+  entries.forEach(function (name) {
+    const card = document.createElement("div"); card.className = "card";
+    const n = document.createElement("span"); n.className = "name"; n.innerText = name;
+    const r = document.createElement("span"); r.className = "rest";
+    const v = obj[name];
+    r.innerText = "系统休" + (v && typeof v === "object" ? v.sys : v) + "天";
+    card.appendChild(n); card.appendChild(r); list.appendChild(card);
+  });
+}
+
+async function fetchJson(kind, m) {
+  if (CACHE[kind][m]) return CACHE[kind][m];
+  const resp = await fetch(urlFor(kind, m));
+  if (!resp.ok) return null;
+  const t = await resp.text();
+  CACHE[kind][m] = t;
+  return t;
+}
+
+async function selectMonth(kind, m) {
+  if (!m) return;
+  STATE[kind] = m;
+  renderChips(kind);
+  try {
+    const text = await fetchJson(kind, m);
+    if (kind === "统计") {
+      renderStats(text ? JSON.parse(text) : {}, m);
+    } else if (kind === "系统表") {
+      document.getElementById("att-ts").innerText = "考勤表更新时间：" + (text ? (JSON.parse(text).updatedAt || "—") : "—");
+      renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null);
+    } else {
+      const box = document.getElementById("roster-table");
+      const lock = document.getElementById("roster-lock");
+      if (text && document.getElementById("pw").value) {
+        try {
+          const s = JSON.parse(await decrypt(document.getElementById("pw").value, JSON.parse(text)));
+          renderTable(box, s); box.style.display = "block"; lock.style.display = "none";
+        } catch (e) { box.style.display = "none"; lock.style.display = "block"; document.getElementById("pw-msg").innerText = "密码错误或解密失败"; }
+      } else {
+        box.style.display = "none"; lock.style.display = "block";
+        document.getElementById("pw-msg").innerText = "";
+      }
+    }
+  } catch (e) {
+    if (kind === "统计") document.getElementById("ts").innerText = "读取失败：" + e.message;
+    if (kind === "系统表") document.getElementById("att-ts").innerText = "系统表读取失败：" + e.message;
+    if (kind === "排班表") document.getElementById("pw-msg").innerText = "排班表读取失败：" + e.message;
+  }
+}
+
 async function decrypt(pwd, envelope) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pwd));
   const key = await crypto.subtle.importKey("raw", hash, { name: "AES-CBC" }, false, ["decrypt"]);
@@ -201,63 +215,39 @@ async function decrypt(pwd, envelope) {
   return new TextDecoder().decode(plain);
 }
 
-async function load() {
-  try {
-    const resp = await fetch("统计.json?t=" + Date.now());
-    if (!resp.ok) throw new Error("http " + resp.status);
-    render(await resp.json());
-  } catch (e) {
-    document.getElementById("ts").innerText = "读取失败：" + e.message;
-    document.getElementById("ts").className = "meta err";
-  }
-  try {
-    const resp = await fetch("系统表.json?t=" + Date.now());
-    if (!resp.ok) throw new Error("http " + resp.status);
-    const s = await resp.json();
-    document.getElementById("att-ts").innerText = "考勤表更新时间：" + (s && s.updatedAt ? s.updatedAt : "—");
-    renderTable(document.getElementById("att-table"), s);
-  } catch (e) {
-    document.getElementById("att-ts").innerText = "系统表读取失败：" + e.message;
-  }
-}
-
-let rosterEnvelope = null;
-async function readRoster() {
-  try {
-    const resp = await fetch("排班表.json?t=" + Date.now());
-    if (!resp.ok) throw new Error("http " + resp.status);
-    const text = await resp.text();
-    rosterEnvelope = text ? JSON.parse(text) : null;
-  } catch (e) {
-    document.getElementById("pw-msg").innerText = "排班表读取失败：" + e.message;
-  }
-}
-
 async function unlock() {
+  const m = STATE["排班表"] || latestMonth();
   const msg = document.getElementById("pw-msg");
   msg.innerText = "";
-  if (!rosterEnvelope) await readRoster();
-  if (!rosterEnvelope || !rosterEnvelope.ct) {
-    msg.innerText = "暂无排班表数据";
-    return;
-  }
   const pwd = document.getElementById("pw").value;
   try {
-    const plain = await decrypt(pwd, rosterEnvelope);
-    const s = JSON.parse(plain);
+    const text = await fetchJson("排班表", m);
+    if (!text) { msg.innerText = "暂无排班表数据"; return; }
+    const s = JSON.parse(await decrypt(pwd, JSON.parse(text)));
     renderTable(document.getElementById("roster-table"), s);
     document.getElementById("roster-lock").style.display = "none";
     document.getElementById("roster-table").style.display = "block";
-  } catch (e) {
-    msg.innerText = "密码错误或解密失败";
-  }
+  } catch (e) { msg.innerText = "密码错误或解密失败"; }
 }
 
 document.getElementById("unlock-btn").onclick = unlock;
 document.getElementById("pw").onkeydown = function (e) { if (e.key === "Enter") unlock(); };
 
+async function load() {
+  try {
+    const resp = await fetch("months.json?t=" + Date.now());
+    if (!resp.ok) throw new Error("http " + resp.status);
+    const obj = await resp.json();
+    ALL_MONTHS = (obj.months || []).map(Number).sort((a, b) => a - b);
+  } catch (e) {
+    document.getElementById("ts").innerText = "月份清单读取失败：" + e.message;
+    return;
+  }
+  const m = latestMonth();
+  await Promise.all([selectMonth("统计", m), selectMonth("系统表", m), selectMonth("排班表", m)]);
+}
+
 load();
-readRoster();
 </script>
 </body>
 </html>
