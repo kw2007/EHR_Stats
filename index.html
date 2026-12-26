@@ -235,14 +235,10 @@ document.getElementById("pw").onkeydown = function (e) { if (e.key === "Enter") 
 
 async function load() {
   try {
-    // 只列「统计」目录有哪些月份文件，不读文件内容
-    const api = "https://api.github.com/repos/kw2007/EHR_Stats/contents/统计?t=" + Date.now();
-    const resp = await fetch(api, { headers: { "Accept": "application/vnd.github+json" } });
+    const resp = await fetch("months.json?t=" + Date.now());
     if (!resp.ok) throw new Error("http " + resp.status);
-    const arr = await resp.json();
-    ALL_MONTHS = Array.from(new Set(arr.filter(x => x.type === "file" && /^\d{2}-\d{1,2}\.json$/.test(x.name))
-      .map(x => x.name.replace(/\.json$/, ""))))
-      .sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
+    const obj = await resp.json();
+    ALL_MONTHS = (obj.months || []).map(String).sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
   } catch (e) {
     document.getElementById("ts").innerText = "月份列表读取失败：" + e.message;
     return;
