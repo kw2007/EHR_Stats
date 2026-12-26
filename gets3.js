@@ -76,17 +76,23 @@ function tableMasked(text, now) {
 async function syncKind(kind, months, now) {
   const dir = kind === "统计" ? "统计" : (kind === "系统表" ? "系统表" : "排班表");
   fs.mkdirSync(dir, { recursive: true });
-  const out = [];
-  for (const m of months) {
-    let text;
-    try { text = await getS3(`${dir}/${m}.json`); } catch (e) { console.warn(`${dir}/${m}.json 跳过:`, e.message); continue; }
-    const content = kind === "统计" ? statsMasked(text, now) : (kind === "系统表" ? tableMasked(text, now) : text);
-    if (content === null) continue;
-    fs.writeFileSync(`${dir}/${m}.json`, content, "utf-8");
-    out.push(m);
-  }
-  return out;
+  // 并发拉取所有月份，避免串行跨境 S3 延迟叠加
+  const results = await Promise.all(months.map(async (m) => {
+    try {
+      const text = await getS3(`${dir}/${m}.json`);
+      const content = kind === "统计" ? statsMasked(text, now) :
+        (kind === "系统表" ? tableMasked(text, now) : text);
+      if (content === null) return null;
+      fs.writeFileSync(`${dir}/${m}.json`, content, "utf-8");
+      return m;
+    } catch (e) {
+      console.warn(`${dir}/${m}.json 跳过:`, e.message);
+      return null;
+    }
+  }));
+  return results.filter(Boolean);
 }
+
 async function run() {
   const target = process.argv[2] || "all";
   const now = beijingTime();
@@ -98,10 +104,10 @@ async function run() {
   months.sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
   fs.writeFileSync("months.json", JSON.stringify({ months }, null, 2), "utf-8");
   const kinds = target === "all" ? ["统计", "系统表", "排班表"] : ["统计", "系统表", "排班表"].filter(k => k === target);
-  for (const kind of kinds) {
+  await Promise.all(kinds.map(async (kind) => {
     const ok = await syncKind(kind, months, now);
     console.log(`${kind}: ${ok.join(",") || "无"}`);
-  }
+  }));
   console.log("✅同步完成 target=" + target);
 }
 run().catch(err => { console.error("❌脚本异常：", err); process.exit(1); });
