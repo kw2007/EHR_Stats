@@ -67,10 +67,20 @@ function beijingTime(d = new Date()) {
 
 function statsMasked(text, now) {
   try {
-    const obj = JSON.parse(text), masked = {};
-    Object.keys(obj).forEach(n => { masked[maskName(n)] = obj[n]; });
+    let obj = JSON.parse(text);
+    // 兼容误写入的网页格式：{updatedAt, content:{...}} 取内层
+    if (obj && typeof obj === "object" && obj.content && typeof obj.content === "object") {
+      obj = obj.content;
+    }
+    const masked = {};
+    Object.keys(obj).forEach(function (n) {
+      const v = obj[n];
+      if (typeof v === "number" || typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim())) {
+        masked[maskName(n)] = Number(v);
+      }
+    });
     return JSON.stringify({ updatedAt: now, content: masked }, null, 2);
-  } catch (e) { return JSON.stringify({ updatedAt: now, content: text }, null, 2); }
+  } catch (e) { return JSON.stringify({ updatedAt: now, content: {} }, null, 2); }
 }
 
 function tableMasked(text, now) {
@@ -103,9 +113,9 @@ async function run() {
   let months = [];
   try {
     const manifest = JSON.parse(await getS3("months.json"));
-    months = (manifest.months || []).map(String).filter(x => /^\d{2}-\d{2}$/.test(x));
+    months = (manifest.months || []).map(String).filter(x => /^\d{2}-\d{1,2}$/.test(x));
   } catch (e) { console.warn("读取 months.json 失败:", e.message); }
-  fs.writeFileSync("months.json", JSON.stringify({ months: months.sort((a, b) => a.localeCompare(b)) }, null, 2), "utf-8");
+  fs.writeFileSync("months.json", JSON.stringify({ months: months.sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); }) }, null, 2), "utf-8");
 
   const kinds = target === "all" ? ["统计", "系统表", "排班表"] :
     ["统计", "系统表", "排班表"].filter(k => k === target);
