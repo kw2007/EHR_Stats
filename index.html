@@ -63,7 +63,7 @@
 
 <script>
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
-let ALL_MONTHS = [];
+const MONTHS = { "统计": [], "系统表": [], "排班表": [] };
 const STATE = { "统计": null, "系统表": null, "排班表": null };
 const CACHE = { "统计": {}, "系统表": {}, "排班表": {} };
 
@@ -74,14 +74,14 @@ const URLS = {
 };
 
 function urlFor(kind, m) { return URLS[kind](m); }
-function latestMonth() { return ALL_MONTHS.length ? ALL_MONTHS[ALL_MONTHS.length - 1] : null; }
+function latestMonth(kind) { return MONTHS[kind].length ? MONTHS[kind][MONTHS[kind].length - 1] : null; }
 
-// 月份胶囊：最新在右、往期在左；容器右滑可看更左侧往期
+// 月份胶囊：只列各分类实际有数据的月份，最新在右、往期在左
 function renderChips(kind) {
   const box = document.getElementById(kind === "统计" ? "stats-months" :
     (kind === "系统表" ? "att-months" : "roster-months"));
   box.innerHTML = "";
-  ALL_MONTHS.forEach(function (m) {
+  MONTHS[kind].forEach(function (m) {
     const b = document.createElement("button");
     b.className = "chip" + (STATE[kind] === m ? " on" : "");
     b.innerText = m.split("-")[0] + "年" + m.split("-")[1] + "月";
@@ -91,35 +91,25 @@ function renderChips(kind) {
   box.scrollLeft = box.scrollWidth;   // 默认滚到最右（最新）
 }
 
-function weekdaysOf(dates, updatedAt) {
-  const y0 = updatedAt && /^\d{4}/.test(updatedAt) ? parseInt(updatedAt.slice(0, 4)) : new Date().getFullYear();
-  const m0 = updatedAt && /^\d{4}-\d{2}/.test(updatedAt) ? parseInt(updatedAt.slice(5, 7)) : new Date().getMonth() + 1;
-  const pureDay = dates.length && !String(dates[0]).includes("-");
-  const out = [];
-  if (!pureDay) {
-    dates.forEach(function (d) {
-      const p = String(d).split("-");
-      if (p.length < 2) { out.push(""); return; }
-      out.push(WD[new Date(y0, parseInt(p[0]) - 1, parseInt(p[1])).getDay()]);
-    });
-    return out;
-  }
-  let y = y0, m = m0;
-  if (parseInt(dates[0]) >= 26) { m--; if (m === 0) { m = 12; y--; } }
+// 星期行：按月份文件自己的年月 + 日期数字逐日计算（跨月 26~25 自动进位）
+function weekdaysOf(dates, m) {
+  const p = String(m || "").split("-");
+  if (p.length !== 2) return dates.map(() => "");
+  let y = 2000 + parseInt(p[0], 10), mo = parseInt(p[1], 10);
   let prev = -1;
-  dates.forEach(function (d) {
-    const n = parseInt(d);
-    if (prev > n) { m++; if (m === 13) { m = 1; y++; } }
+  return dates.map(function (d) {
+    const n = parseInt(d, 10);
+    if (!Number.isFinite(n)) return "";
+    if (prev > n) { mo++; if (mo === 13) { mo = 1; y++; } }
     prev = n;
-    out.push(WD[new Date(y, m - 1, n).getDay()]);
+    return WD[new Date(y, mo - 1, n).getDay()];
   });
-  return out;
 }
 
-function renderTable(box, s) {
+function renderTable(box, s, m) {
   box.innerHTML = "";
   if (!s || !s.dates || !s.rows || !s.rows.length) { box.innerText = "暂无数据"; return; }
-  const wds = weekdaysOf(s.dates, s.updatedAt);
+  const wds = weekdaysOf(s.dates, m);
   const table = document.createElement("table");
   const wtr = document.createElement("tr");
   const h0 = document.createElement("th");
@@ -185,14 +175,14 @@ async function selectMonth(kind, m) {
       renderStats(text ? JSON.parse(text) : {}, m);
     } else if (kind === "系统表") {
       document.getElementById("att-ts").innerText = "考勤表更新时间：" + (text ? (JSON.parse(text).updatedAt || "—") : "—");
-      renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null);
+      renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null, m);
     } else {
       const box = document.getElementById("roster-table");
       const lock = document.getElementById("roster-lock");
       if (text && document.getElementById("pw").value) {
         try {
           const s = JSON.parse(await decrypt(document.getElementById("pw").value, JSON.parse(text)));
-          renderTable(box, s); box.style.display = "block"; lock.style.display = "none";
+          renderTable(box, s, m); box.style.display = "block"; lock.style.display = "none";
         } catch (e) { box.style.display = "none"; lock.style.display = "block"; document.getElementById("pw-msg").innerText = "密码错误或解密失败"; }
       } else {
         box.style.display = "none"; lock.style.display = "block";
@@ -216,15 +206,16 @@ async function decrypt(pwd, envelope) {
 }
 
 async function unlock() {
-  const m = STATE["排班表"] || latestMonth();
+  const m = STATE["排班表"] || latestMonth("排班表");
   const msg = document.getElementById("pw-msg");
   msg.innerText = "";
+  if (!m) { msg.innerText = "暂无排班表数据"; return; }
   const pwd = document.getElementById("pw").value;
   try {
     const text = await fetchJson("排班表", m);
     if (!text) { msg.innerText = "暂无排班表数据"; return; }
     const s = JSON.parse(await decrypt(pwd, JSON.parse(text)));
-    renderTable(document.getElementById("roster-table"), s);
+    renderTable(document.getElementById("roster-table"), s, m);
     document.getElementById("roster-lock").style.display = "none";
     document.getElementById("roster-table").style.display = "block";
   } catch (e) { msg.innerText = "密码错误或解密失败"; }
@@ -238,16 +229,25 @@ async function load() {
     const resp = await fetch("months.json?t=" + Date.now());
     if (!resp.ok) throw new Error("http " + resp.status);
     const obj = await resp.json();
-    ALL_MONTHS = (obj.months || []).map(String).sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
+    const sortM = (a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); };
+    // 兼容旧格式 { months: [...] }：按目录实际文件推断各分类月份
+    if (Array.isArray(obj.months)) {
+      const all = obj.months.map(String).sort(sortM);
+      Object.keys(MONTHS).forEach(function (kind) { MONTHS[kind] = all.slice(); });
+    } else {
+      Object.keys(MONTHS).forEach(function (kind) {
+        MONTHS[kind] = (Array.isArray(obj[kind]) ? obj[kind].map(String) : []).sort(sortM);
+      });
+    }
   } catch (e) {
     document.getElementById("ts").innerText = "月份列表读取失败：" + e.message;
     return;
   }
-  const m = latestMonth();
-  await Promise.all([selectMonth("统计", m), selectMonth("系统表", m), selectMonth("排班表", m)]);
+  await Promise.all(Object.keys(MONTHS).map(kind => selectMonth(kind, latestMonth(kind))));
 }
 
 load();
 </script>
 </body>
 </html>
+SHA: a841139a288e3afcbd4f0af1101a3fb168c3d8a1
