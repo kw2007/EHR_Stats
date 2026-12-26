@@ -9,20 +9,21 @@ const ACCESS_KEY = process.env.NAME;
 const SECRET_KEY = process.env.KEY;
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const DIR = "/kaiwen/EHR/";
+const KINDS = ["统计", "系统表", "排班表"];
 
 const safe = (s) => typeof s === "string" ? s.replace(/[^\x00-\xff]/g, "") : s;
 function sha256Hex(str) { return crypto.createHash('sha256').update(str, 'utf8').digest('hex'); }
 function hmacBuf(key, str) { return crypto.createHmac('sha256', key).update(str, 'utf8').digest(); }
 
-function signS3(canonicalUri) {
+function signS3(method, canonicalUri, canonicalQuery, payloadHash) {
   if (!ACCESS_KEY || !SECRET_KEY) throw new Error("缺少环境变量 NAME / KEY");
   const now = new Date();
   const amzDate = safe(now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, ""));
   const dateStamp = safe(amzDate.slice(0, 8));
   const canonicalRequest = [
-    "GET", safe(canonicalUri), "",
-    `host:${safe(HOST)}`, `x-amz-content-sha256:${safe(emptyHash)}`, `x-amz-date:${safe(amzDate)}`,
-    "", "host;x-amz-content-sha256;x-amz-date", safe(emptyHash)
+    safe(method), safe(canonicalUri), safe(canonicalQuery),
+    `host:${safe(HOST)}`, `x-amz-content-sha256:${safe(payloadHash)}`, `x-amz-date:${safe(amzDate)}`,
+    "", "host;x-amz-content-sha256;x-amz-date", safe(payloadHash)
   ].join("\n");
   const scope = `${dateStamp}/${REGION}/${SERVICE}/aws4_request`;
   const stringToSign = ["AWS4-HMAC-SHA256", safe(amzDate), safe(scope), sha256Hex(canonicalRequest)].join("\n");
@@ -35,16 +36,55 @@ function signS3(canonicalUri) {
   };
 }
 function objectUri(name) { return DIR + name.split('/').map(encodeURIComponent).join('/'); }
-async function getS3(name) {
-  const uri = objectUri(name);
-  const { amzDate, authorization } = signS3(uri);
-  const res = await fetch(`https://${safe(HOST)}${uri}`, {
-    method: "GET",
-    headers: { "Authorization": safe(authorization), "x-amz-content-sha256": safe(emptyHash), "x-amz-date": safe(amzDate), "User-Agent": safe(USER_AGENT) }
+async function s3Request(method, canonicalUri, canonicalQuery, payload) {
+  const payloadHash = payload ? sha256Hex(payload) : emptyHash;
+  const { amzDate, authorization } = signS3(method, canonicalUri, canonicalQuery, payloadHash);
+  const url = `https://${safe(HOST)}${safe(canonicalUri)}${canonicalQuery ? "?" + canonicalQuery : ""}`;
+  const res = await fetch(url, {
+    method,
+    headers: { "Authorization": safe(authorization), "x-amz-content-sha256": safe(payloadHash), "x-amz-date": safe(amzDate), "User-Agent": safe(USER_AGENT) }
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.text();
 }
+function getS3(name) { return s3Request("GET", objectUri(name), "", ""); }
+
+function monthOrder(a, b) {
+  const [ay, am] = a.split("-").map(Number), [by, bm] = b.split("-").map(Number);
+  return ay * 12 + am - (by * 12 + bm);
+}
+function normalizeMonth(m) {
+  const p = String(m).split("-");
+  if (p.length !== 2) return null;
+  const y = Number(p[0]), mo = Number(p[1]);
+  if (!Number.isInteger(y) || !Number.isInteger(mo) || mo < 1 || mo > 12) return null;
+  return `${String(y).padStart(2, "0")}-${mo}`;
+}
+
+/** 列出 S3 上每类实际存在的月份（ListObjectsV2，按分类逐页列出，不依赖旧清单） */
+async function listKindMonths(kind) {
+  const prefix = `EHR/${kind}/`;
+  const prefixEnc = encodeURIComponent(prefix);
+  const found = new Set();
+  let token = "";
+  for (let page = 0; page < 10; page++) {
+    let qs = `list-type=2&max-keys=1000&prefix=${prefixEnc}`;
+    if (token) qs += `&continuation-token=${encodeURIComponent(token)}`;
+    const xml = await s3Request("GET", "/kaiwen", qs, "");
+    const keys = [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]);
+    for (const key of keys) {
+      if (!key.startsWith(prefix) || !key.endsWith(".json")) continue;
+      const m = normalizeMonth(key.slice(prefix.length, -5));
+      if (m) found.add(m);
+    }
+    const truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
+    const next = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
+    if (!truncated || !next) break;
+    token = next[1].trim();
+  }
+  return [...found].sort(monthOrder);
+}
+
 function maskName(name) {
   const chars = Array.from(name || "");
   return chars.length <= 1 ? name : chars[0] + "x".repeat(chars.length - 1);
@@ -74,19 +114,24 @@ function tableMasked(text, now) {
   } catch (e) { return null; }
 }
 async function syncKind(kind, months, now) {
-  const dir = kind === "统计" ? "统计" : (kind === "系统表" ? "系统表" : "排班表");
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(kind, { recursive: true });
+  // 清理该分类旧的月份文件（避免 S3 删除后网页残留）
+  for (const f of fs.readdirSync(kind)) {
+    if (/^\d{2}-\d{1,2}\.json$/.test(f) && !months.includes(f.slice(0, -5))) {
+      fs.unlinkSync(`${kind}/${f}`);
+    }
+  }
   // 并发拉取所有月份，避免串行跨境 S3 延迟叠加
   const results = await Promise.all(months.map(async (m) => {
     try {
-      const text = await getS3(`${dir}/${m}.json`);
+      const text = await getS3(`${kind}/${m}.json`);
       const content = kind === "统计" ? statsMasked(text, now) :
         (kind === "系统表" ? tableMasked(text, now) : text);
       if (content === null) return null;
-      fs.writeFileSync(`${dir}/${m}.json`, content, "utf-8");
+      fs.writeFileSync(`${kind}/${m}.json`, content, "utf-8");
       return m;
     } catch (e) {
-      console.warn(`${dir}/${m}.json 跳过:`, e.message);
+      console.warn(`${kind}/${m}.json 跳过:`, e.message);
       return null;
     }
   }));
@@ -96,16 +141,18 @@ async function syncKind(kind, months, now) {
 async function run() {
   const target = process.argv[2] || "all";
   const now = beijingTime();
-  let months = [];
-  try {
-    const manifest = JSON.parse(await getS3("months.json"));
-    months = (manifest.months || []).map(String).filter(x => /^\d{2}-\d{1,2}$/.test(x));
-  } catch (e) { console.warn("读取 months.json 失败:", e.message); }
-  months.sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
-  fs.writeFileSync("months.json", JSON.stringify({ months }, null, 2), "utf-8");
-  const kinds = target === "all" ? ["统计", "系统表", "排班表"] : ["统计", "系统表", "排班表"].filter(k => k === target);
+  const kinds = target === "all" ? KINDS : KINDS.filter(k => k === target);
+  // 并发列出各分类实际月份，再写 months.json（前端按分类各自取月）
+  const lists = await Promise.all(KINDS.map(async (kind) => {
+    try { return await listKindMonths(kind); }
+    catch (e) { console.warn(`列出 ${kind} 月份失败:`, e.message); return []; }
+  }));
+  const manifest = {};
+  KINDS.forEach((k, i) => { manifest[k] = lists[i]; });
+  fs.writeFileSync("months.json", JSON.stringify(manifest, null, 2), "utf-8");
+  console.log("月份清单:", JSON.stringify(manifest));
   await Promise.all(kinds.map(async (kind) => {
-    const ok = await syncKind(kind, months, now);
+    const ok = await syncKind(kind, manifest[kind], now);
     console.log(`${kind}: ${ok.join(",") || "无"}`);
   }));
   console.log("✅同步完成 target=" + target);
