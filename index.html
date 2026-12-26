@@ -15,7 +15,9 @@
   .zoom { zoom: 0.9; }
   .card { background: #fff; border: 1px solid #E0E0E0; border-radius: 14px; padding: 14px 16px; margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
   .name { font-size: 16px; color: #222; }
-  .rest { font-size: 13px; color: #2E7D32; text-align: right; }
+  .rest { font-size: 13px; color: #2E7D32; text-align: right; white-space: nowrap; }
+  .shift { font-size: 13px; color: #2E7D32; text-align: right; white-space: nowrap; }
+  .right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
   .err { color: #C62828; }
   .section-title { font-size: 20px; font-weight: bold; margin: 14px 0 8px; }
   .months { display: flex; overflow-x: auto; gap: 6px; padding: 6px 0; margin-bottom: 8px; justify-content: flex-start; }
@@ -147,7 +149,7 @@ function renderTable(box, s, m) {
   box.appendChild(table);
 }
 
-function renderStats(d, m) {
+function renderStats(d, m, shifts) {
   document.getElementById("ts").innerText = m + " 统计更新时间：" + (d && d.updatedAt ? d.updatedAt : "—");
   let obj = d && d.content;
   if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
@@ -159,11 +161,32 @@ function renderStats(d, m) {
   entries.forEach(function (name) {
     const card = document.createElement("div"); card.className = "card";
     const n = document.createElement("span"); n.className = "name"; n.innerText = name;
-    const r = document.createElement("span"); r.className = "rest";
+    const right = document.createElement("span"); right.className = "right";
     const v = obj[name];
+    const sh = shifts && shifts[name];
+    if (sh) { const s = document.createElement("span"); s.className = "shift"; s.innerText = sh; right.appendChild(s); }
+    const r = document.createElement("span"); r.className = "rest";
     r.innerText = "系统休" + (v && typeof v === "object" ? v.sys : v) + "天";
-    card.appendChild(n); card.appendChild(r); list.appendChild(card);
+    right.appendChild(r);
+    card.appendChild(n); card.appendChild(right); list.appendChild(card);
   });
+}
+
+/** 从系统表最新月份取今天那一列的班次（姓名已脱敏，直接与统计行一一对应） */
+function todayShifts() {
+  const m = latestMonth("系统表");
+  if (!m) return {};
+  const raw = CACHE["系统表"][m];
+  let t;
+  try { t = JSON.parse(raw); } catch (e) { return {}; }
+  if (!t || !t.dates || !t.rows) return {};
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const md = String(bj.getUTCMonth() + 1).padStart(2, "0") + "-" + String(bj.getUTCDate()).padStart(2, "0");
+  const idx = t.dates.indexOf(md);
+  if (idx < 0) return {};
+  const map = {};
+  t.rows.forEach(function (r) { if (r.name && r.cells && r.cells[idx]) map[r.name] = r.cells[idx]; });
+  return map;
 }
 
 async function fetchJson(kind, m) {
@@ -182,7 +205,7 @@ async function selectMonth(kind, m) {
   try {
     const text = await fetchJson(kind, m);
     if (kind === "统计") {
-      renderStats(text ? JSON.parse(text) : {}, m);
+      renderStats(text ? JSON.parse(text) : {}, m, m === latestMonth("统计") ? todayShifts() : {});
     } else if (kind === "系统表") {
       document.getElementById("att-ts").innerText = "考勤表更新时间：" + (text ? (JSON.parse(text).updatedAt || "—") : "—");
       renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null, m);
@@ -253,7 +276,10 @@ async function load() {
     document.getElementById("ts").innerText = "月份列表读取失败：" + e.message;
     return;
   }
-  await Promise.all(Object.keys(MONTHS).map(kind => selectMonth(kind, latestMonth(kind))));
+  await Promise.all([
+    fetchJson("系统表", latestMonth("系统表")),
+    ...Object.keys(MONTHS).map(kind => selectMonth(kind, latestMonth(kind)))
+  ]);
 }
 
 load();
