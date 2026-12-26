@@ -91,11 +91,21 @@ function renderChips(kind) {
   box.scrollLeft = box.scrollWidth;   // 默认滚到最右（最新）
 }
 
-// 星期行：按月份文件自己的年月 + 日期数字逐日计算（跨月 26~25 自动进位）
+// 星期行：纯日号按月份 26 号~次月 25 号推算（与系统考勤表一致）；MM-DD 直接按年月日算
 function weekdaysOf(dates, m) {
+  if (!dates.length) return [];
   const p = String(m || "").split("-");
   if (p.length !== 2) return dates.map(() => "");
   let y = 2000 + parseInt(p[0], 10), mo = parseInt(p[1], 10);
+  if (String(dates[0]).includes("-")) {
+    return dates.map(function (d) {
+      const q = String(d).split("-");
+      if (q.length < 2) return "";
+      return WD[new Date(y, parseInt(q[0], 10) - 1, parseInt(q[1], 10)).getDay()];
+    });
+  }
+  // 纯日号：26~31 属上月，1~25 属本月
+  if (parseInt(dates[0], 10) >= 26) { mo--; if (mo === 0) { mo = 12; y--; } }
   let prev = -1;
   return dates.map(function (d) {
     const n = parseInt(d, 10);
