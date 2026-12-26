@@ -103,9 +103,9 @@ async function run() {
   let months = [];
   try {
     const manifest = JSON.parse(await getS3("months.json"));
-    months = (manifest.months || []).map(String).filter(x => /^\d{1,2}$/.test(x));
+    months = (manifest.months || []).map(String).filter(x => /^\d{2}-\d{2}$/.test(x));
   } catch (e) { console.warn("读取 months.json 失败:", e.message); }
-  fs.writeFileSync("months.json", JSON.stringify({ months: months.map(Number).sort((a, b) => a - b) }, null, 2), "utf-8");
+  fs.writeFileSync("months.json", JSON.stringify({ months: months.sort((a, b) => a.localeCompare(b)) }, null, 2), "utf-8");
 
   const kinds = target === "all" ? ["统计", "系统表", "排班表"] :
     ["统计", "系统表", "排班表"].filter(k => k === target);
