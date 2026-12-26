@@ -84,7 +84,7 @@ function renderChips(kind) {
   ALL_MONTHS.forEach(function (m) {
     const b = document.createElement("button");
     b.className = "chip" + (STATE[kind] === m ? " on" : "");
-    b.innerText = m.slice(3) + "月";
+    b.innerText = m.split("-")[0] + "年" + m.split("-")[1] + "月";
     b.onclick = function () { selectMonth(kind, m); };
     box.appendChild(b);
   });
@@ -238,7 +238,7 @@ async function load() {
     const resp = await fetch("months.json?t=" + Date.now());
     if (!resp.ok) throw new Error("http " + resp.status);
     const obj = await resp.json();
-    ALL_MONTHS = (obj.months || []).map(String).sort((a, b) => a.localeCompare(b));
+    ALL_MONTHS = (obj.months || []).map(String).sort((a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); });
   } catch (e) {
     document.getElementById("ts").innerText = "月份清单读取失败：" + e.message;
     return;
