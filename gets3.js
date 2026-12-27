@@ -10,7 +10,6 @@ const SECRET_KEY = process.env.KEY;
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const DIR = "/kaiwen/EHR/";
 const KINDS = ["统计", "系统表", "排班表"];
-const RAW = "/tmp/gets3-raw";
 
 const safe = (s) => typeof s === "string" ? s.replace(/[^\x00-\xff]/g, "") : s;
 function sha256Hex(str) { return crypto.createHash('sha256').update(str, 'utf8').digest('hex'); }
@@ -46,7 +45,7 @@ async function s3Request(method, canonicalUri, canonicalQuery, payload) {
     headers: { "Authorization": safe(authorization), "x-amz-content-sha256": safe(payloadHash), "x-amz-date": safe(amzDate), "User-Agent": safe(USER_AGENT) }
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.text();
+  return { text: await res.text(), lastModified: res.headers.get("last-modified") };
 }
 function getS3(name) { return s3Request("GET", objectUri(name), "", ""); }
 
@@ -62,41 +61,58 @@ function normalizeMonth(m) {
   return `${String(y).padStart(2, "0")}-${mo}`;
 }
 
-/** 列出 S3 上每类实际存在的月份（ListObjectsV2，按分类逐页列出，不依赖旧清单） */
-async function listKindMonths(kind) {
+/** 北京时间格式化：统计用「12月27日 17时56分00秒」，系统表用「2026-12-27 17:56:00」 */
+function 北京时间(d, kind) {
+  const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const y = bj.getUTCFullYear(), mo = bj.getUTCMonth() + 1, day = bj.getUTCDate();
+  const hh = pad(bj.getUTCHours()), mm = pad(bj.getUTCMinutes()), ss = pad(bj.getUTCSeconds());
+  return kind === "系统表"
+    ? `${y}-${pad(mo)}-${pad(day)} ${hh}:${mm}:${ss}`
+    : `${mo}月${day}日 ${hh}时${mm}分${ss}秒`;
+}
+
+/** 列出 S3 上每类实际存在的月份与最新 Last-Modified（ListObjectsV2） */
+async function listKind(kind) {
   const prefix = `EHR/${kind}/`;
   const prefixEnc = encodeURIComponent(prefix);
-  const found = new Set();
+  const months = new Map();
   let token = "";
   for (let page = 0; page < 10; page++) {
     let qs = `list-type=2&max-keys=1000&prefix=${prefixEnc}`;
     if (token) qs += `&continuation-token=${encodeURIComponent(token)}`;
-    const xml = await s3Request("GET", "/kaiwen", qs, "");
-    const keys = [...xml.matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]);
-    for (const key of keys) {
+    const { text: xml } = await s3Request("GET", "/kaiwen", qs, "");
+    // 每个 <Contents>...</Contents> 块里取 Key 与 LastModified
+    for (const block of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const body = block[1];
+      const km = body.match(/<Key>([^<]+)<\/Key>/);
+      const lm = body.match(/<LastModified>([^<]+)<\/LastModified>/);
+      if (!km || !lm) continue;
+      const key = km[1];
       if (!key.startsWith(prefix) || !key.endsWith(".json")) continue;
       const m = normalizeMonth(key.slice(prefix.length, -5));
-      if (m) found.add(m);
+      if (!m) continue;
+      const d = new Date(lm[1]);
+      if (isNaN(d.getTime())) continue;
+      const prev = months.get(m);
+      if (!prev || d > prev) months.set(m, d);
     }
     const truncated = /<IsTruncated>true<\/IsTruncated>/i.test(xml);
     const next = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/);
     if (!truncated || !next) break;
     token = next[1].trim();
   }
-  return [...found].sort(monthOrder);
+  const sorted = [...months.keys()].sort(monthOrder);
+  let latest = null;
+  for (const d of months.values()) if (!latest || d > latest) latest = d;
+  return { months: sorted, updatedAt: latest ? 北京时间(latest, kind) : "" };
 }
 
 function maskName(name) {
   const chars = Array.from(name || "");
   return chars.length <= 1 ? name : chars[0] + "x".repeat(chars.length - 1);
 }
-function beijingTime(d = new Date()) {
-  const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
-  return `${bj.getUTCMonth() + 1}月${bj.getUTCDate()}日 ` +
-    [bj.getUTCHours(), bj.getUTCMinutes()].map(x => String(x).padStart(2, "0")).join("时") + "分" +
-    String(bj.getUTCSeconds()).padStart(2, "0") + "秒";
-}
-function statsMasked(text, now) {
+function statsMasked(text) {
   try {
     let obj = JSON.parse(text);
     if (obj && typeof obj === "object" && obj.content && typeof obj.content === "object") obj = obj.content;
@@ -105,55 +121,39 @@ function statsMasked(text, now) {
       const v = obj[n];
       if (typeof v === "number" || (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()))) masked[maskName(n)] = Number(v);
     });
-    return JSON.stringify({ updatedAt: now, content: masked }, null, 2);
-  } catch (e) { return JSON.stringify({ updatedAt: now, content: {} }, null, 2); }
+    return JSON.stringify({ content: masked }, null, 2);
+  } catch (e) { return JSON.stringify({ content: {} }, null, 2); }
 }
-function tableMasked(text, now) {
+function tableMasked(text) {
   try {
     const obj = JSON.parse(text);
+    delete obj.updatedAt;
     obj.rows = (obj.rows || []).map(r => Object.assign({}, r, { name: maskName(r.name) }));
-    return JSON.stringify(Object.assign({ updatedAt: now }, obj), null, 2);
+    return JSON.stringify(obj, null, 2);
   } catch (e) { return null; }
 }
-function rawPath(kind, m) { return `${RAW}/${kind}/${m}.json`; }
 function sameText(path, text) {
   try { return fs.readFileSync(path, "utf-8") === text; } catch (e) { return false; }
 }
 
-async function syncKind(kind, months, now) {
+async function syncKind(kind, months) {
   fs.mkdirSync(kind, { recursive: true });
-  fs.mkdirSync(`${RAW}/${kind}`, { recursive: true });
   // 清理该分类旧的月份文件（避免 S3 删除后网页残留）
   for (const f of fs.readdirSync(kind)) {
     if (/^\d{2}-\d{1,2}\.json$/.test(f) && !months.includes(f.slice(0, -5))) {
       fs.unlinkSync(`${kind}/${f}`);
-      try { fs.unlinkSync(rawPath(kind, f.slice(0, -5))); } catch (e) {}
     }
   }
   // 并发拉取所有月份，避免串行跨境 S3 延迟叠加
   const results = await Promise.all(months.map(async (m) => {
     try {
-      const text = await getS3(`${kind}/${m}.json`);
-      const rp = rawPath(kind, m);
-      // S3 原文未变则不写文件，避免随机 IV / 时间戳造成无意义的重复提交和 rebase 冲突
-      if (sameText(rp, text)) return m;
-      const oldPath = `${kind}/${m}.json`;
-      let content = kind === "统计" ? statsMasked(text, now) :
-        (kind === "系统表" ? tableMasked(text, now) : text);
-      // 兼容没有 raw 基线的旧文件：数据未变时沿用原 updatedAt
-      if (content !== null && fs.existsSync(oldPath)) {
-        const old = JSON.parse(fs.readFileSync(oldPath, "utf-8"));
-        const parsed = JSON.parse(content);
-        if (JSON.stringify(old.content) === JSON.stringify(parsed.content)
-            && JSON.stringify(old.dates) === JSON.stringify(parsed.dates)
-            && JSON.stringify(old.rows) === JSON.stringify(parsed.rows)
-            && old.updatedAt) {
-          content = JSON.stringify(Object.assign({}, parsed, { updatedAt: old.updatedAt }), null, 2);
-        }
-      }
+      const { text } = await getS3(`${kind}/${m}.json`);
+      // 排班表密文原样写；统计/系统表脱敏后写。仓库内容没变就不重写文件
+      let content = kind === "统计" ? statsMasked(text) :
+        (kind === "系统表" ? tableMasked(text) : text);
       if (content === null) return null;
-      fs.writeFileSync(rp, text, "utf-8");
-      fs.writeFileSync(`${kind}/${m}.json`, content, "utf-8");
+      const path = `${kind}/${m}.json`;
+      if (!sameText(path, content)) fs.writeFileSync(path, content, "utf-8");
       return m;
     } catch (e) {
       console.warn(`${kind}/${m}.json 跳过:`, e.message);
@@ -165,19 +165,19 @@ async function syncKind(kind, months, now) {
 
 async function run() {
   const target = process.argv[2] || "all";
-  const now = beijingTime();
   const kinds = target === "all" ? KINDS : KINDS.filter(k => k === target);
-  // 并发列出各分类实际月份，再写 months.json（前端按分类各自取月）
+  // 并发列出各分类实际月份与最新上传时间，写 months.json
   const lists = await Promise.all(KINDS.map(async (kind) => {
-    try { return await listKindMonths(kind); }
-    catch (e) { console.warn(`列出 ${kind} 月份失败:`, e.message); return []; }
+    try { return await listKind(kind); }
+    catch (e) { console.warn(`列出 ${kind} 月份失败:`, e.message); return { months: [], updatedAt: "" }; }
   }));
   const manifest = {};
   KINDS.forEach((k, i) => { manifest[k] = lists[i]; });
-  fs.writeFileSync("months.json", JSON.stringify(manifest, null, 2), "utf-8");
-  console.log("月份清单:", JSON.stringify(manifest));
+  const manifestText = JSON.stringify(manifest, null, 2);
+  if (!sameText("months.json", manifestText)) fs.writeFileSync("months.json", manifestText, "utf-8");
+  console.log("月份清单:", manifestText);
   await Promise.all(kinds.map(async (kind) => {
-    const ok = await syncKind(kind, manifest[kind], now);
+    const ok = await syncKind(kind, manifest[kind].months);
     console.log(`${kind}: ${ok.join(",") || "无"}`);
   }));
   console.log("✅同步完成 target=" + target);

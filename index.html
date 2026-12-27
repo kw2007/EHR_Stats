@@ -68,6 +68,7 @@ const WD = ["日", "一", "二", "三", "四", "五", "六"];
 const MONTHS = { "统计": [], "系统表": [], "排班表": [] };
 const STATE = { "统计": null, "系统表": null, "排班表": null };
 const CACHE = { "统计": {}, "系统表": {}, "排班表": {} };
+const UPDATED = { "统计": "", "系统表": "", "排班表": "" };
 
 const URLS = {
   "统计": m => `统计/${m}.json?t=` + Date.now(),
@@ -77,6 +78,12 @@ const URLS = {
 
 function urlFor(kind, m) { return URLS[kind](m); }
 function latestMonth(kind) { return MONTHS[kind].length ? MONTHS[kind][MONTHS[kind].length - 1] : null; }
+function showTimes() {
+  document.getElementById("ts").innerText =
+    (latestMonth("统计") || "") + " 统计更新时间：" + (UPDATED["统计"] || "—");
+  document.getElementById("att-ts").innerText =
+    "考勤表更新时间：" + (UPDATED["系统表"] || "—");
+}
 
 // 月份胶囊：只列各分类实际有数据的月份，最新在右、往期在左
 function renderChips(kind) {
@@ -150,7 +157,7 @@ function renderTable(box, s, m) {
 }
 
 function renderStats(d, m, shifts) {
-  document.getElementById("ts").innerText = m + " 统计更新时间：" + (d && d.updatedAt ? d.updatedAt : "—");
+  showTimes();
   let obj = d && d.content;
   if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
   if (!obj || typeof obj !== "object") obj = {};
@@ -191,7 +198,7 @@ function todayShifts() {
 
 async function fetchJson(kind, m) {
   if (CACHE[kind][m]) return CACHE[kind][m];
-  const resp = await fetch(urlFor(kind, m) + "?t=" + Date.now());
+  const resp = await fetch(urlFor(kind, m));
   if (!resp.ok) return null;
   const t = await resp.text();
   CACHE[kind][m] = t;
@@ -207,7 +214,7 @@ async function selectMonth(kind, m) {
     if (kind === "统计") {
       renderStats(text ? JSON.parse(text) : {}, m, m === latestMonth("统计") ? todayShifts() : {});
     } else if (kind === "系统表") {
-      document.getElementById("att-ts").innerText = "考勤表更新时间：" + (text ? (JSON.parse(text).updatedAt || "—") : "—");
+
       renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null, m);
     } else {
       const box = document.getElementById("roster-table");
@@ -223,8 +230,7 @@ async function selectMonth(kind, m) {
       }
     }
   } catch (e) {
-    if (kind === "统计") document.getElementById("ts").innerText = "读取失败：" + e.message;
-    if (kind === "系统表") document.getElementById("att-ts").innerText = "系统表读取失败：" + e.message;
+
     if (kind === "排班表") document.getElementById("pw-msg").innerText = "排班表读取失败：" + e.message;
   }
 }
@@ -269,9 +275,13 @@ async function load() {
       Object.keys(MONTHS).forEach(function (kind) { MONTHS[kind] = all.slice(); });
     } else {
       Object.keys(MONTHS).forEach(function (kind) {
-        MONTHS[kind] = (Array.isArray(obj[kind]) ? obj[kind].map(String) : []).sort(sortM);
+        const entry = obj[kind];
+        MONTHS[kind] = (Array.isArray(entry) ? entry.map(String)
+          : (entry && Array.isArray(entry.months) ? entry.months.map(String) : [])).sort(sortM);
+        UPDATED[kind] = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry.updatedAt || "") : "";
       });
     }
+    showTimes();
   } catch (e) {
     document.getElementById("ts").innerText = "月份列表读取失败：" + e.message;
     return;
