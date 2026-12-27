@@ -114,8 +114,7 @@ function maskName(name) {
 }
 function statsMasked(text) {
   try {
-    let obj = JSON.parse(text);
-    if (obj && typeof obj === "object" && obj.content && typeof obj.content === "object") obj = obj.content;
+    const obj = JSON.parse(text);
     const masked = {};
     Object.keys(obj).forEach(function (n) {
       const v = obj[n];
@@ -127,7 +126,6 @@ function statsMasked(text) {
 function tableMasked(text) {
   try {
     const obj = JSON.parse(text);
-    delete obj.updatedAt;
     obj.rows = (obj.rows || []).map(r => Object.assign({}, r, { name: maskName(r.name) }));
     return JSON.stringify(obj, null, 2);
   } catch (e) { return null; }

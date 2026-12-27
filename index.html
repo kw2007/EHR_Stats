@@ -158,9 +158,7 @@ function renderTable(box, s, m) {
 
 function renderStats(d, m, shifts) {
   showTimes();
-  let obj = d && d.content;
-  if (typeof obj === "string") { try { obj = JSON.parse(obj); } catch (e) { obj = {}; } }
-  if (!obj || typeof obj !== "object") obj = {};
+  const obj = d && d.content && typeof d.content === "object" ? d.content : {};
   const list = document.getElementById("list");
   list.innerHTML = "";
   const entries = Object.keys(obj);
@@ -269,18 +267,11 @@ async function load() {
     if (!resp.ok) throw new Error("http " + resp.status);
     const obj = await resp.json();
     const sortM = (a, b) => { const [ay,am]=a.split("-").map(Number), [by,bm]=b.split("-").map(Number); return ay*12+am-(by*12+bm); };
-    // 兼容旧格式 { months: [...] }：按目录实际文件推断各分类月份
-    if (Array.isArray(obj.months)) {
-      const all = obj.months.map(String).sort(sortM);
-      Object.keys(MONTHS).forEach(function (kind) { MONTHS[kind] = all.slice(); });
-    } else {
-      Object.keys(MONTHS).forEach(function (kind) {
-        const entry = obj[kind];
-        MONTHS[kind] = (Array.isArray(entry) ? entry.map(String)
-          : (entry && Array.isArray(entry.months) ? entry.months.map(String) : [])).sort(sortM);
-        UPDATED[kind] = entry && typeof entry === "object" && !Array.isArray(entry) ? (entry.updatedAt || "") : "";
-      });
-    }
+    Object.keys(MONTHS).forEach(function (kind) {
+      const entry = obj[kind] || {};
+      MONTHS[kind] = (entry.months || []).map(String).sort(sortM);
+      UPDATED[kind] = entry.updatedAt || "";
+    });
     showTimes();
   } catch (e) {
     document.getElementById("ts").innerText = "月份列表读取失败：" + e.message;
