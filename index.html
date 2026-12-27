@@ -30,6 +30,9 @@
   th { background: #E8F0FE; color: #1565C0; font-weight: bold; }
   th.nm, td.nm { position: sticky; left: 0; z-index: 3; min-width: 76px; background: #F7F9FC; color: #333; font-weight: bold; box-shadow: 1px 0 0 #E0E0E0; }
   th.nm { background: #E8F0FE; color: #1565C0; z-index: 4; }
+  td.sel-cross, th.sel-cross { background: #E3F2FD; }
+  td.sel-cell, th.sel-cell { background: #BBDEFB; }
+  td.nm.sel-cell, th.nm.sel-cell { background: #BBDEFB; color: #1565C0; }
   .lock { text-align: center; padding: 28px 16px; }
   .lock input { width: 140px; padding: 8px; font-size: 16px; letter-spacing: 4px; text-align: center; border: 1px solid #B0BEC5; border-radius: 8px; }
   .lock button { margin-left: 8px; padding: 9px 18px; font-size: 15px; color: #fff; background: #1565C0; border: 0; border-radius: 8px; cursor: pointer; }
@@ -125,7 +128,40 @@ function weekdaysOf(dates, m) {
   });
 }
 
-function renderTable(box, s, m) {
+/** 每张表的通用交互状态：点击十字高亮（仅选中不改数据）+ 按表独立横滑位置。
+ *  以后新增表格只需注册一个新的 key，机制不变。 */
+const TABLE_STATES = {};
+function tableState(key) {
+  if (!TABLE_STATES[key]) TABLE_STATES[key] = { key: key, selRow: -1, selCol: -1, scrollLeft: 0 };
+  return TABLE_STATES[key];
+}
+function bindTableScroll(box, key) {
+  const st = tableState(key);
+  box.addEventListener("scroll", function () { st.scrollLeft = box.scrollLeft; });
+}
+function applyTableSelection(box, key) {
+  const st = tableState(key);
+  box.querySelectorAll("[data-r][data-c]").forEach(function (cell) {
+    const r = Number(cell.getAttribute("data-r")), c = Number(cell.getAttribute("data-c"));
+    cell.classList.remove("sel-cross", "sel-cell");
+    if (st.selRow >= 0 && (r === st.selRow || c === st.selCol)) {
+      cell.classList.add(r === st.selRow && c === st.selCol ? "sel-cell" : "sel-cross");
+    }
+  });
+}
+function bindTableSelection(box, key) {
+  box.addEventListener("click", function (e) {
+    const cell = e.target.closest("[data-r][data-c]");
+    if (!cell || !box.contains(cell)) return;
+    const st = tableState(key);
+    const r = Number(cell.getAttribute("data-r")), c = Number(cell.getAttribute("data-c"));
+    if (st.selRow === r && st.selCol === c) { st.selRow = -1; st.selCol = -1; }
+    else { st.selRow = r; st.selCol = c; }
+    applyTableSelection(box, key);
+  });
+}
+function renderTable(box, s, m, key) {
+  const st = tableState(key);
   box.innerHTML = "";
   if (!s || !s.dates || !s.rows || !s.rows.length) { box.innerText = "暂无数据"; return; }
   const wds = weekdaysOf(s.dates, m);
@@ -133,27 +169,37 @@ function renderTable(box, s, m) {
   const wtr = document.createElement("tr");
   const h0 = document.createElement("th");
   h0.className = "nm"; h0.innerText = "姓名"; h0.rowSpan = 2;
+  h0.setAttribute("data-r", "0"); h0.setAttribute("data-c", "0");
   wtr.appendChild(h0);
   s.dates.forEach(function (d, i) {
-    const th = document.createElement("th"); th.innerText = wds[i] || ""; wtr.appendChild(th);
+    const th = document.createElement("th"); th.innerText = wds[i] || "";
+    th.setAttribute("data-r", "0"); th.setAttribute("data-c", String(i + 1));
+    wtr.appendChild(th);
   });
   table.appendChild(wtr);
   const dtr = document.createElement("tr");
-  s.dates.forEach(function (d) {
-    const th = document.createElement("th"); th.innerText = d; dtr.appendChild(th);
+  s.dates.forEach(function (d, i) {
+    const th = document.createElement("th"); th.innerText = d;
+    th.setAttribute("data-r", "1"); th.setAttribute("data-c", String(i + 1));
+    dtr.appendChild(th);
   });
   table.appendChild(dtr);
-  s.rows.forEach(function (r) {
+  s.rows.forEach(function (r, ri) {
     const tr = document.createElement("tr");
-    const nm = document.createElement("td"); nm.className = "nm"; nm.innerText = r.name; tr.appendChild(nm);
-    (r.cells || []).forEach(function (c) {
+    const nm = document.createElement("td"); nm.className = "nm"; nm.innerText = r.name;
+    nm.setAttribute("data-r", String(ri + 2)); nm.setAttribute("data-c", "0");
+    tr.appendChild(nm);
+    (r.cells || []).forEach(function (c, ci) {
       const td = document.createElement("td"); td.innerText = c || "";
       if (["休", "上休", "下休", "半休"].includes(td.innerText.trim())) td.style.color = "#2E7D32";
+      td.setAttribute("data-r", String(ri + 2)); td.setAttribute("data-c", String(ci + 1));
       tr.appendChild(td);
     });
     table.appendChild(tr);
   });
   box.appendChild(table);
+  applyTableSelection(box, key);
+  box.scrollLeft = st.scrollLeft;
 }
 
 function renderStats(d, m, shifts) {
@@ -213,14 +259,14 @@ async function selectMonth(kind, m) {
       renderStats(text ? JSON.parse(text) : {}, m, m === latestMonth("统计") ? todayShifts() : {});
     } else if (kind === "系统表") {
 
-      renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null, m);
+      renderTable(document.getElementById("att-table"), text ? JSON.parse(text) : null, m, "att");
     } else {
       const box = document.getElementById("roster-table");
       const lock = document.getElementById("roster-lock");
       if (text && document.getElementById("pw").value) {
         try {
           const s = JSON.parse(await decrypt(document.getElementById("pw").value, JSON.parse(text)));
-          renderTable(box, s, m); box.style.display = "block"; lock.style.display = "none";
+          renderTable(box, s, m, "roster"); box.style.display = "block"; lock.style.display = "none";
         } catch (e) { box.style.display = "none"; lock.style.display = "block"; document.getElementById("pw-msg").innerText = "密码错误或解密失败"; }
       } else {
         box.style.display = "none"; lock.style.display = "block";
@@ -260,6 +306,11 @@ async function unlock() {
 
 document.getElementById("unlock-btn").onclick = unlock;
 document.getElementById("pw").onkeydown = function (e) { if (e.key === "Enter") unlock(); };
+
+bindTableScroll(document.getElementById("att-table"), "att");
+bindTableSelection(document.getElementById("att-table"), "att");
+bindTableScroll(document.getElementById("roster-table"), "roster");
+bindTableSelection(document.getElementById("roster-table"), "roster");
 
 async function load() {
   try {
