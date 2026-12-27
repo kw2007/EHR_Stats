@@ -298,7 +298,7 @@ async function unlock() {
     const text = await fetchJson("排班表", m);
     if (!text) { msg.innerText = "暂无排班表数据"; return; }
     const s = JSON.parse(await decrypt(pwd, JSON.parse(text)));
-    renderTable(document.getElementById("roster-table"), s, m);
+    renderTable(document.getElementById("roster-table"), s, m, "roster");
     document.getElementById("roster-lock").style.display = "none";
     document.getElementById("roster-table").style.display = "block";
   } catch (e) { msg.innerText = "密码错误或解密失败"; }
