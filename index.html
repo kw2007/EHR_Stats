@@ -191,7 +191,7 @@ function todayShifts() {
 
 async function fetchJson(kind, m) {
   if (CACHE[kind][m]) return CACHE[kind][m];
-  const resp = await fetch(urlFor(kind, m));
+  const resp = await fetch(urlFor(kind, m) + "?t=" + Date.now());
   if (!resp.ok) return null;
   const t = await resp.text();
   CACHE[kind][m] = t;
@@ -286,3 +286,4 @@ load();
 </script>
 </body>
 </html>
+

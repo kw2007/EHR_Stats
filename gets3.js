@@ -10,6 +10,7 @@ const SECRET_KEY = process.env.KEY;
 const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const DIR = "/kaiwen/EHR/";
 const KINDS = ["统计", "系统表", "排班表"];
+const RAW = "/tmp/gets3-raw";
 
 const safe = (s) => typeof s === "string" ? s.replace(/[^\x00-\xff]/g, "") : s;
 function sha256Hex(str) { return crypto.createHash('sha256').update(str, 'utf8').digest('hex'); }
@@ -92,7 +93,8 @@ function maskName(name) {
 function beijingTime(d = new Date()) {
   const bj = new Date(d.getTime() + 8 * 60 * 60 * 1000);
   return `${bj.getUTCMonth() + 1}月${bj.getUTCDate()}日 ` +
-    [bj.getUTCHours(), bj.getUTCMinutes(), bj.getUTCSeconds()].map(x => String(x).padStart(2, "0")).join("时") + "秒";
+    [bj.getUTCHours(), bj.getUTCMinutes()].map(x => String(x).padStart(2, "0")).join("时") + "分" +
+    String(bj.getUTCSeconds()).padStart(2, "0") + "秒";
 }
 function statsMasked(text, now) {
   try {
@@ -113,22 +115,32 @@ function tableMasked(text, now) {
     return JSON.stringify(Object.assign({ updatedAt: now }, obj), null, 2);
   } catch (e) { return null; }
 }
+function rawPath(kind, m) { return `${RAW}/${kind}/${m}.json`; }
+function sameText(path, text) {
+  try { return fs.readFileSync(path, "utf-8") === text; } catch (e) { return false; }
+}
+
 async function syncKind(kind, months, now) {
   fs.mkdirSync(kind, { recursive: true });
+  fs.mkdirSync(`${RAW}/${kind}`, { recursive: true });
   // 清理该分类旧的月份文件（避免 S3 删除后网页残留）
   for (const f of fs.readdirSync(kind)) {
     if (/^\d{2}-\d{1,2}\.json$/.test(f) && !months.includes(f.slice(0, -5))) {
       fs.unlinkSync(`${kind}/${f}`);
+      try { fs.unlinkSync(rawPath(kind, f.slice(0, -5))); } catch (e) {}
     }
   }
   // 并发拉取所有月份，避免串行跨境 S3 延迟叠加
   const results = await Promise.all(months.map(async (m) => {
     try {
       const text = await getS3(`${kind}/${m}.json`);
+      const rp = rawPath(kind, m);
+      // S3 原文未变则不写文件，避免随机 IV / 时间戳造成无意义的重复提交和 rebase 冲突
+      if (sameText(rp, text)) return m;
       const oldPath = `${kind}/${m}.json`;
       let content = kind === "统计" ? statsMasked(text, now) :
         (kind === "系统表" ? tableMasked(text, now) : text);
-      // 只更新时间戳行，避免与并发 workflow 的自动提交因秒级时间戳冲突
+      // 兼容没有 raw 基线的旧文件：数据未变时沿用原 updatedAt
       if (content !== null && fs.existsSync(oldPath)) {
         const old = JSON.parse(fs.readFileSync(oldPath, "utf-8"));
         const parsed = JSON.parse(content);
@@ -140,6 +152,7 @@ async function syncKind(kind, months, now) {
         }
       }
       if (content === null) return null;
+      fs.writeFileSync(rp, text, "utf-8");
       fs.writeFileSync(`${kind}/${m}.json`, content, "utf-8");
       return m;
     } catch (e) {
